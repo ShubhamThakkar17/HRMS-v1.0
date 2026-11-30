@@ -16,7 +16,9 @@ export function assertSameOrigin(req: Request) {
 
 export function apiError(e: unknown) {
   const status = e instanceof ZodError ? 400 : httpStatusOf(e);
-  return NextResponse.json({ error: errorMessage(e) }, { status });
+  const raw = e instanceof Error ? (e as unknown as { code?: unknown }).code : undefined;
+  const code = typeof raw === 'string' && /^[A-Z_]+$/.test(raw) ? raw : undefined;
+  return NextResponse.json({ error: errorMessage(e), ...(code ? { code } : {}) }, { status });
 }
 
 /** Vercel Cron sends Authorization: Bearer $CRON_SECRET. */

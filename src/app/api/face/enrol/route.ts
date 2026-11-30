@@ -5,9 +5,10 @@ import { apiError, assertSameOrigin } from '@/server/api';
 import { enrolFace } from '@/server/services/face';
 import { rateLimit } from '@/server/ratelimit';
 import { UserError } from '@/server/errors';
+import { DESCRIPTOR_LENGTH, MAX_SAMPLES, MIN_SAMPLES } from '@/lib/face';
 
 const Body = z.object({
-  samples: z.array(z.array(z.number()).length(128)).min(1).max(3),
+  samples: z.array(z.array(z.number()).length(DESCRIPTOR_LENGTH)).min(MIN_SAMPLES).max(MAX_SAMPLES),
   consentVersion: z.string().max(40),
 });
 

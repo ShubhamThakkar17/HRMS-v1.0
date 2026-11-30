@@ -11,11 +11,18 @@ export async function geoPolicyAction(_: ActionState, fd: FormData) {
     const v = z
       .object({
         employeeId: z.string().min(1),
-        rule: z.enum(['ANY_OFFICE', 'ASSIGNED_OFFICE', 'OFFICES_AND_ZONES', 'ZONES_ONLY', 'ANYWHERE']),
+        rule: z.enum(['ANY_OFFICE', 'ASSIGNED_SITES', 'OFFICES_AND_ZONES', 'ZONES_ONLY', 'ANYWHERE']),
+        shiftPolicyId: z.string().optional(),
       })
       .parse(formObject(fd));
-    await setGeoPolicy(await requireUserOrThrow(), v.employeeId, v.rule, fd.get('strict') === 'on');
-    return 'Punch area saved.';
+    await setGeoPolicy(await requireUserOrThrow(), v.employeeId, {
+      rule: v.rule,
+      strict: fd.get('strict') === 'on',
+      fieldStaff: fd.get('fieldStaff') === 'on',
+      siteIds: fd.getAll('siteIds').map(String).filter(Boolean),
+      shiftPolicyId: v.shiftPolicyId || null,
+    });
+    return 'Punch rules saved.';
   });
 }
 

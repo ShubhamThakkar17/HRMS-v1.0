@@ -1,12 +1,18 @@
 import 'server-only';
 import type { PunchMethod } from '@prisma/client';
 import { db, type Tx } from '../db';
-import { getShift } from '../settings';
+import { policyFor } from '../settings';
 import { writeAudit } from './audit';
 import { approvedLeaveDates, holidaysFor } from './calendar';
-import { requirePermission, type CurrentUser } from '../rbac';
+import { canDecide, requirePermission, type CurrentUser } from '../rbac';
 import { UserError, NotFoundError, ForbiddenError } from '../errors';
-import { rebuildDay, displayStatus, type DayStatusCode, type DisplayCode } from '@/lib/attendance-rules';
+import {
+  rebuildDay,
+  displayStatus,
+  DEFAULT_POLICY,
+  type DayStatusCode,
+  type DisplayCode,
+} from '@/lib/attendance-rules';
 import {
   addDays,
   businessDate,
@@ -30,13 +36,20 @@ export async function rebuildAttendanceDay(
   const emp = await tx.employee.findUnique({ where: { id: employeeId } });
   if (!emp) throw new NotFoundError('Employee');
   if (fromDbDate(emp.joinedOn) > date) return null;
-  const [shift, holidays, leave, punches] = await Promise.all([
-    getShift(tx),
+  const [policy, holidays, leave, punches] = await Promise.all([
+    policyFor(tx, emp.shiftPolicyId),
     holidaysFor(tx, emp.officeId, date, date),
     approvedLeaveDates(tx, employeeId, date, date),
     tx.punch.findMany({ where: { employeeId, businessDate: toDbDate(date) }, orderBy: { at: 'asc' } }),
   ]);
-  const r = rebuildDay(punches, { date, shift, isHoliday: holidays.has(date), onLeave: leave.has(date) });
+  const closed = !!opts.finalise || date < businessDate();
+  const r = rebuildDay(punches, {
+    date,
+    policy,
+    isHoliday: holidays.has(date),
+    onLeave: leave.has(date),
+    closed,
+  });
   const key = { employeeId_businessDate: { employeeId, businessDate: toDbDate(date) } };
   // Without punches, an unfinalised working day is left blank (shown as "not checked in" or "absent").
   if (!punches.length && r.status === 'ABSENT' && !opts.finalise) {
@@ -53,6 +66,12 @@ export async function rebuildAttendanceDay(
     officeId: r.officeId,
     remote: r.remote,
     flagged: r.flagged,
+    late: r.late,
+    lateMin: r.lateMin,
+    earlyLeave: r.earlyLeave,
+    earlyMin: r.earlyMin,
+    missingPunch: r.missingPunch,
+    shortfall: r.shortfall,
   };
   return tx.attendanceDay.upsert({
     where: key,
@@ -62,16 +81,22 @@ export async function rebuildAttendanceDay(
 }
 
 export interface PunchInput {
-  method: 'WEB' | 'GEO' | 'FACE' | 'KIOSK';
+  method: 'GEO' | 'FACE' | 'KIOSK';
   lat?: number | null;
   lng?: number | null;
   accuracyM?: number | null;
   distanceM?: number | null;
   officeId?: string | null;
   zoneName?: string | null;
+  inside?: boolean | null;
   flag?: 'OUTSIDE_GEOFENCE' | null;
   faceScore?: number | null;
+  spoofSignals?: string[];
+  /** Why a manager needs to look at this punch, if they do. */
+  reviewReason?: 'OUTSIDE_GEOFENCE' | 'SPOOF_SIGNAL' | 'FACE_FAILED' | null;
   deviceInfo?: string | null;
+  /** Liveness evidence from the device (logged in the audit trail only). */
+  liveness?: { challenge: string; live: number | null; real: number | null; ms: number } | null;
 }
 
 /** Record a self-service punch. The first punch of the day is IN, the next is OUT. */
@@ -103,7 +128,11 @@ export async function recordPunch(user: CurrentUser, input: PunchInput, at: Date
         distanceM: input.distanceM ?? null,
         officeId: input.officeId ?? null,
         zoneName: input.zoneName ?? null,
+        inside: input.inside ?? null,
         flag: input.flag ?? null,
+        spoofSignals: input.spoofSignals ?? [],
+        review: input.reviewReason ? 'PENDING' : 'NONE',
+        reviewReason: input.reviewReason ?? null,
         faceScore: input.faceScore ?? null,
         deviceInfo: input.deviceInfo?.slice(0, 300) ?? null,
       },
@@ -115,6 +144,10 @@ export async function recordPunch(user: CurrentUser, input: PunchInput, at: Date
       zoneName: input.zoneName ?? null,
       distanceM: input.distanceM ?? null,
       flag: input.flag ?? null,
+      faceScore: input.faceScore ?? null,
+      spoofSignals: input.spoofSignals ?? [],
+      reviewReason: input.reviewReason ?? null,
+      liveness: input.liveness ?? null,
     });
     return { punch, day, direction };
   });
@@ -226,7 +259,7 @@ export interface CalendarDay {
   zoneName?: string | null;
 }
 
-type EmpLite = { id: string; joinedOn: Date; officeId: string | null };
+type EmpLite = { id: string; joinedOn: Date; officeId: string | null; shiftPolicyId?: string | null };
 
 /** Day-by-day attendance for many employees over a range, in four queries whatever the headcount. */
 export async function attendanceForMany(
@@ -237,7 +270,7 @@ export async function attendanceForMany(
 ): Promise<Map<string, CalendarDay[]>> {
   const ids = emps.map((e) => e.id);
   const range = { gte: toDbDate(from), lte: toDbDate(to) };
-  const [rows, holidayRows, leaves, inPunches] = await Promise.all([
+  const [rows, holidayRows, leaves, inPunches, policies] = await Promise.all([
     db.attendanceDay.findMany({ where: { employeeId: { in: ids }, businessDate: range } }),
     db.holiday.findMany({ where: { date: range } }),
     db.leaveRequest.findMany({
@@ -260,7 +293,11 @@ export async function attendanceForMany(
         zoneName: true,
       },
     }),
+    db.shiftPolicy.findMany({ select: { id: true, isDefault: true, weeklyOff: true } }),
   ]);
+  const defaultOff = policies.find((p) => p.isDefault)?.weeklyOff ?? DEFAULT_POLICY.weeklyOff;
+  const offById = new Map(policies.map((p) => [p.id, p.weeklyOff]));
+  const offFor = (e: EmpLite) => (e.shiftPolicyId ? offById.get(e.shiftPolicyId) : undefined) ?? defaultOff;
   const key = (id: string, d: ISODate) => `${id}|${d}`;
   const rowBy = new Map(rows.map((r) => [key(r.employeeId, fromDbDate(r.businessDate)), r]));
   const punchBy = new Map(inPunches.map((p) => [key(p.employeeId, fromDbDate(p.businessDate)), p]));
@@ -292,6 +329,7 @@ export async function attendanceForMany(
             stored: (r?.status as DayStatusCode | undefined) ?? null,
             isHoliday: holidayName.has(date),
             onLeave: leaveSet.has(key(e.id, date)),
+            weeklyOff: offFor(e),
           }),
           firstIn: r?.firstIn ?? null,
           lastOut: r?.lastOut ?? null,
@@ -322,7 +360,7 @@ export async function attendanceRange(
 ) {
   const emp = await db.employee.findUnique({
     where: { id: employeeId },
-    select: { id: true, joinedOn: true, officeId: true },
+    select: { id: true, joinedOn: true, officeId: true, shiftPolicyId: true },
   });
   if (!emp) throw new NotFoundError('Employee');
   return (await attendanceForMany([emp], from, to, today)).get(emp.id)!;
@@ -385,4 +423,39 @@ export async function assertCanViewAttendance(user: CurrentUser, employeeId: str
 
 export function previousDay(date: ISODate) {
   return addDays(date, -1);
+}
+
+/**
+ * A manager approves or rejects a punch that needed review (outside the geofence, a spoofing signal,
+ * or Face ID not used). A rejected punch no longer counts towards the day.
+ */
+export async function decidePunch(user: CurrentUser, punchId: string, approve: boolean, note: string) {
+  return db.$transaction(async (tx) => {
+    const p = await tx.punch.findUnique({
+      where: { id: punchId },
+      include: { employee: { select: { id: true, managerId: true, code: true } } },
+    });
+    if (!p) throw new NotFoundError('Punch');
+    if (!canDecide(user, p.employee)) throw new ForbiddenError('You cannot decide this punch.');
+    if (p.review !== 'PENDING') throw new UserError('This punch has already been decided.');
+    if (!approve && note.trim().length < 3) throw new UserError('Give a short reason for rejecting.');
+    await tx.punch.update({
+      where: { id: punchId },
+      data: {
+        review: approve ? 'APPROVED' : 'REJECTED',
+        reviewerId: user.id,
+        reviewedAt: new Date(),
+        reviewNote: note.trim() || null,
+      },
+    });
+    const date = fromDbDate(p.businessDate);
+    await rebuildAttendanceDay(tx, p.employeeId, date, { finalise: date < businessDate() });
+    await writeAudit(tx, user, approve ? 'punch.approve' : 'punch.reject', 'Punch', punchId, {
+      employee: p.employee.code,
+      date,
+      direction: p.direction,
+      reason: p.reviewReason,
+      note,
+    });
+  });
 }

@@ -12,7 +12,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ deviceId
       { status: 403, headers: { 'Cache-Control': 'no-store' } },
     );
   return NextResponse.json(
-    { code: d.code, secondsLeft: d.secondsLeft },
+    { code: d.code, secondsLeft: d.secondsLeft, stepS: d.stepS },
     { headers: { 'Cache-Control': 'no-store' } },
   );
 }

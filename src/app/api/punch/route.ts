@@ -4,6 +4,7 @@ import { requireUserOrThrow } from '@/server/current-user';
 import { apiError, assertSameOrigin } from '@/server/api';
 import { handlePunch } from '@/server/services/punch';
 import { istTime } from '@/lib/dates';
+import { DESCRIPTOR_LENGTH } from '@/lib/face';
 
 const Body = z.object({
   method: z.enum(['WEB', 'GEO', 'FACE', 'KIOSK']),
@@ -14,9 +15,18 @@ const Body = z.object({
       accuracyM: z.number().min(0).max(100_000),
     })
     .nullish(),
-  descriptor: z.array(z.number()).length(128).nullish(),
+  descriptor: z.array(z.number()).length(DESCRIPTOR_LENGTH).nullish(),
   code: z.string().max(12).nullish(),
   locationConsent: z.boolean().optional(),
+  faceFailed: z.boolean().optional(),
+  liveness: z
+    .object({
+      challenge: z.enum(['BLINK', 'TURN', 'SMILE']),
+      live: z.number().min(0).max(1).nullable(),
+      real: z.number().min(0).max(1).nullable(),
+      ms: z.number().int().min(0).max(600_000),
+    })
+    .nullish(),
 });
 
 export async function POST(req: Request) {
@@ -34,6 +44,8 @@ export async function POST(req: Request) {
       distanceM: r.punch.distanceM,
       flag: r.punch.flag,
       faceScore: r.punch.faceScore,
+      review: r.punch.review,
+      reviewReason: r.punch.reviewReason,
     });
   } catch (e) {
     return apiError(e);

@@ -14,35 +14,48 @@ import { PunchPanel } from './punch-panel';
 
 export const metadata = { title: 'Punch in and out' };
 
-export default async function PunchPage() {
+export default async function PunchPage({ searchParams }: { searchParams: Promise<{ code?: string }> }) {
   const user = await requireUser();
+  const { code } = await searchParams;
   const today = businessDate();
   const [[day], settings, face, consent, offices, me] = await Promise.all([
     attendanceRange(user.id, today, today),
     getSetting('punch'),
     faceStatus(user.id),
     db.consentRecord.findFirst({ where: { employeeId: user.id, kind: 'LOCATION', withdrawnAt: null } }),
-    db.office.findMany({ orderBy: { code: 'asc' } }),
+    db.office.findMany({ where: { active: true }, orderBy: { code: 'asc' } }),
     db.employee.findUniqueOrThrow({
       where: { id: user.id },
-      select: { geoRule: true, geoStrict: true, zones: true },
+      select: {
+        geoRule: true,
+        geoStrict: true,
+        fieldStaff: true,
+        zones: true,
+        sites: { select: { officeId: true } },
+      },
     }),
   ]);
   const home = offices.find((o) => o.id === user.officeId);
   const officeNames = new Map(offices.map((o) => [o.id, o.name.split(',')[0]!]));
   const phase = !day!.firstIn ? 'in' : !day!.lastOut ? 'out' : 'done';
-  const areas = allowedAreas(
-    { workMode: user.workMode, rule: me.geoRule, strict: me.geoStrict, assignedOfficeId: user.officeId },
-    offices,
-    me.zones,
-  );
-  const outsideText =
-    me.geoRule === 'ANYWHERE'
+  const assignedSiteIds = [
+    ...new Set([...me.sites.map((s) => s.officeId), ...(user.officeId ? [user.officeId] : [])]),
+  ];
+  const areas = me.fieldStaff
+    ? []
+    : allowedAreas(
+        { workMode: user.workMode, rule: me.geoRule, strict: me.geoStrict, assignedSiteIds },
+        offices,
+        me.zones,
+      );
+  const outsideText = me.fieldStaff
+    ? 'Field mode: you can punch from anywhere. While you are punched in, your location is shared every few minutes.'
+    : me.geoRule === 'ANYWHERE'
       ? 'You can punch from anywhere; your location is recorded.'
       : me.geoStrict
         ? 'Punches outside these areas are refused.'
         : user.workMode === 'OFFICE'
-          ? 'Punches outside these areas are allowed but flagged for your manager.'
+          ? 'Punches outside these areas are allowed but sent to your manager for approval.'
           : 'Punches outside these areas are recorded as remote.';
   return (
     <Stack>
@@ -69,15 +82,16 @@ export default async function PunchPage() {
           <PunchPanel
             key={phase}
             verb={phase === 'in' ? 'Check in' : 'Check out'}
-            methods={{
-              face: settings.face && home?.faceEnabled !== false,
-              geo: settings.geo && home?.geoEnabled !== false,
-              kiosk: settings.kiosk,
-              web: settings.web,
-            }}
+            smartPunch={settings.face && home?.faceEnabled !== false}
+            kiosk={settings.kiosk}
             faceEnrolled={!!face}
             locationConsented={!!consent}
-            ruleLabel={GEO_RULE_LABEL[me.geoRule]}
+            fieldStaff={me.fieldStaff}
+            challenges={settings.challenges}
+            timeoutS={settings.challengeTimeoutS}
+            fallbackAccuracyM={settings.fallbackAccuracyM}
+            kioskStepS={settings.kioskStepS}
+            initialCode={code && /^\d{6}$/.test(code) ? code : undefined}
           />
         )}
         <div className="grid content-start gap-5">
@@ -119,7 +133,11 @@ export default async function PunchPage() {
               </li>
             </ol>
           </Card>
-          <Card title="Where you can punch" icon={<MapPinned />} sub={GEO_RULE_LABEL[me.geoRule]}>
+          <Card
+            title="Where you can punch"
+            icon={<MapPinned />}
+            sub={me.fieldStaff ? 'Field staff' : GEO_RULE_LABEL[me.geoRule]}
+          >
             <ul className="grid gap-2 text-sm">
               {areas.map((a) => {
                 const g = a.kind === 'office' ? a.office : a.zone;
@@ -137,7 +155,9 @@ export default async function PunchPage() {
                   </li>
                 );
               })}
-              {!areas.length ? <li className="text-muted">No fixed area.</li> : null}
+              {!areas.length ? (
+                <li className="text-muted">{me.fieldStaff ? 'Anywhere.' : 'No fixed area.'}</li>
+              ) : null}
             </ul>
             <p className="mt-3 text-xs text-muted">{outsideText}</p>
           </Card>

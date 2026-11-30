@@ -3,9 +3,9 @@ import { z } from 'zod';
 import { requireUserOrThrow } from '@/server/current-user';
 import { apiError, assertSameOrigin } from '@/server/api';
 import { matchFace } from '@/server/services/face';
-import { getSetting } from '@/server/settings';
+import { DESCRIPTOR_LENGTH } from '@/lib/face';
 
-const Body = z.object({ descriptor: z.array(z.number()).length(128) });
+const Body = z.object({ descriptor: z.array(z.number()).length(DESCRIPTOR_LENGTH) });
 
 /** Check Face ID without punching (same matching and failure limits as a real punch). */
 export async function POST(req: Request) {
@@ -13,11 +13,8 @@ export async function POST(req: Request) {
     assertSameOrigin(req);
     const user = await requireUserOrThrow();
     const { descriptor } = Body.parse(await req.json());
-    const [{ distance }, { faceThreshold }] = await Promise.all([
-      matchFace(user, descriptor),
-      getSetting('punch'),
-    ]);
-    return NextResponse.json({ ok: true, distance, threshold: faceThreshold });
+    const { similarity, threshold } = await matchFace(user, descriptor);
+    return NextResponse.json({ ok: true, similarity, threshold });
   } catch (e) {
     return apiError(e);
   }

@@ -15,6 +15,7 @@ import {
   updateEmployee,
 } from '../services/employees';
 import { hrCorrect } from '../services/attendance';
+import { resetFace } from '../services/face';
 import { runImport, validateImport, type ImportRow } from '../services/import';
 import { isHHMM, isISODate } from '@/lib/dates';
 import { isPermission } from '@/lib/permissions';
@@ -119,5 +120,12 @@ export async function runImportAction(_: ActionState, fd: FormData) {
   return act(async () => {
     const r = await runImport(await requireUserOrThrow(), String(fd.get('csv') ?? ''));
     return `Imported ${r.count} people.`;
+  });
+}
+
+export async function resetFaceAction(_: ActionState, fd: FormData) {
+  return act(async () => {
+    await resetFace(await requireUserOrThrow(), z.string().min(1).parse(fd.get('id')));
+    return 'Face ID reset. They will set it up again from My profile.';
   });
 }

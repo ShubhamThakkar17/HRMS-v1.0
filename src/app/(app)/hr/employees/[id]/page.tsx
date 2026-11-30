@@ -2,7 +2,12 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { requireUser } from '@/server/current-user';
 import { db } from '@/server/db';
-import { setRolesAction, setStatusAction, updateEmployeeAction } from '@/server/actions/employees';
+import {
+  resetFaceAction,
+  setRolesAction,
+  setStatusAction,
+  updateEmployeeAction,
+} from '@/server/actions/employees';
 import { balancesFor } from '@/server/services/leave';
 import { fmtDate, fmtDateTime, fromDbDate } from '@/lib/dates';
 import { formatINR } from '@/lib/money';
@@ -23,6 +28,7 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
     where: { id },
     include: {
       zones: { orderBy: { createdAt: 'asc' } },
+      sites: { select: { officeId: true } },
       manager: true,
       office: true,
       roles: { include: { role: true } },
@@ -32,7 +38,7 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
   if (!e) notFound();
   const canEdit = user.permissions.has('emp.edit');
   const canRoles = user.permissions.has('emp.roles');
-  const [managers, offices, depts, roles, balances, history] = await Promise.all([
+  const [managers, offices, depts, roles, balances, history, policies] = await Promise.all([
     db.employee.findMany({
       where: { status: 'ACTIVE' },
       orderBy: { name: 'asc' },
@@ -50,6 +56,7 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
           take: 20,
         })
       : Promise.resolve([]),
+    db.shiftPolicy.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, isDefault: true } }),
   ]);
   const held = new Set(e.roles.map((r) => r.roleId));
   return (
@@ -113,9 +120,9 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
         </Card>
       )}
       <Card
-        title="Punch area"
+        title="Punch rules"
         icon={<MapPinned />}
-        sub="Where this person may punch in and out with location or Face ID"
+        sub="Work sites, field mode, geofence and attendance policy for this person"
       >
         <GeofenceEditor
           employeeId={e.id}
@@ -124,6 +131,15 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
           zones={e.zones.map((z) => ({ id: z.id, name: z.name, lat: z.lat, lng: z.lng, radiusM: z.radiusM }))}
           workMode={e.workMode}
           canEdit={canEdit}
+          fieldStaff={e.fieldStaff}
+          sites={offices
+            .filter((o) => o.active)
+            .map((o) => ({ id: o.id, name: o.name, kind: o.kind, radiusM: o.radiusM }))}
+          assignedSiteIds={[
+            ...new Set([...e.sites.map((s) => s.officeId), ...(e.officeId ? [e.officeId] : [])]),
+          ]}
+          policies={policies}
+          shiftPolicyId={e.shiftPolicyId}
         />
       </Card>
       <Two>
@@ -173,9 +189,20 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
               </tr>
             ))}
           </Table>
-          <p className="mt-3 text-[13px] text-muted">
-            Face ID: {e.faceTemplate ? `enrolled ${fmtDateTime(e.faceTemplate.consentAt)}` : 'not enrolled'}
-          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-3 text-[13px] text-muted">
+            <span>
+              Face ID: {e.faceTemplate ? `set up ${fmtDateTime(e.faceTemplate.consentAt)}` : 'not set up'}
+            </span>
+            {e.faceTemplate && canEdit ? (
+              <ActionButton
+                action={resetFaceAction}
+                fields={{ id: e.id }}
+                label="Reset Face ID"
+                className="btn btn-sm btn-ghost"
+                confirm={`Delete ${e.name}'s Face ID so they set it up again?`}
+              />
+            ) : null}
+          </div>
         </Card>
       </Two>
       {history.length ? (

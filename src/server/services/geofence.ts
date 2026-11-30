@@ -5,23 +5,58 @@ import { writeAudit } from './audit';
 import { requirePermission, type CurrentUser } from '../rbac';
 import { NotFoundError, UserError } from '../errors';
 
-/** Change where one employee may punch (emp.edit). */
-export async function setGeoPolicy(user: CurrentUser, employeeId: string, rule: GeoRule, strict: boolean) {
+export interface PunchRules {
+  rule: GeoRule;
+  strict: boolean;
+  fieldStaff: boolean;
+  siteIds: string[];
+  shiftPolicyId: string | null;
+}
+
+/** Change where and how one employee may punch (emp.edit): rule, block/flag, field mode, sites, policy group. */
+export async function setGeoPolicy(user: CurrentUser, employeeId: string, v: PunchRules) {
   requirePermission(user, 'emp.edit');
   return db.$transaction(async (tx) => {
     const e = await tx.employee.findUnique({
       where: { id: employeeId },
-      include: { _count: { select: { zones: true } } },
+      include: { _count: { select: { zones: true } }, sites: { select: { officeId: true } } },
     });
     if (!e) throw new NotFoundError('Employee');
-    if (rule === 'ZONES_ONLY' && e._count.zones === 0)
+    if (v.rule === 'ZONES_ONLY' && e._count.zones === 0)
       throw new UserError('Add at least one zone before choosing "zones only".');
-    if (rule === 'ASSIGNED_OFFICE' && !e.officeId) throw new UserError('Give this person an office first.');
-    await tx.employee.update({ where: { id: employeeId }, data: { geoRule: rule, geoStrict: strict } });
+    const siteIds = [...new Set(v.siteIds)];
+    if (siteIds.length) {
+      const found = await tx.office.count({ where: { id: { in: siteIds } } });
+      if (found !== siteIds.length) throw new UserError('One of the chosen sites no longer exists.');
+    }
+    if (v.rule === 'ASSIGNED_SITES' && !siteIds.length && !e.officeId)
+      throw new UserError('Assign at least one work site first.');
+    if (v.shiftPolicyId && !(await tx.shiftPolicy.findUnique({ where: { id: v.shiftPolicyId } })))
+      throw new UserError('That attendance policy no longer exists.');
+    await tx.employee.update({
+      where: { id: employeeId },
+      data: {
+        geoRule: v.rule,
+        geoStrict: v.strict,
+        fieldStaff: v.fieldStaff,
+        shiftPolicyId: v.shiftPolicyId,
+      },
+    });
+    await tx.employeeSite.deleteMany({ where: { employeeId, officeId: { notIn: siteIds } } });
+    await tx.employeeSite.createMany({
+      data: siteIds.map((officeId) => ({ employeeId, officeId })),
+      skipDuplicates: true,
+    });
     await writeAudit(tx, user, 'geofence.policy', 'Employee', employeeId, {
       code: e.code,
-      before: { rule: e.geoRule, strict: e.geoStrict },
-      after: { rule, strict },
+      before: {
+        rule: e.geoRule,
+        strict: e.geoStrict,
+        fieldStaff: e.fieldStaff,
+        sites: e.sites.map((s) => s.officeId),
+        shiftPolicyId: e.shiftPolicyId,
+      },
+      after: { ...v, siteIds },
     });
   });
 }

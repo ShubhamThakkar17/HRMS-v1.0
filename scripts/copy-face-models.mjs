@@ -1,17 +1,25 @@
-// Copies the three face-api models used by the app into public/models.
-import { cpSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
+// Copies the Human face models used by Smart Punch into public/models/human.
+// blazeface = detector, facemesh = 468-point mesh (liveness challenges), faceres = 1024-number embedding,
+// antispoof + liveness = extra signals logged with each punch.
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-const src = join(process.cwd(), 'node_modules', '@vladmandic', 'face-api', 'model');
-const dest = join(process.cwd(), 'public', 'models');
-const wanted = ['tiny_face_detector_model', 'face_landmark_68_tiny_model', 'face_recognition_model'];
+const src = join(process.cwd(), 'node_modules', '@vladmandic', 'human', 'models');
+const dest = join(process.cwd(), 'public', 'models', 'human');
+const wanted = ['blazeface', 'facemesh', 'faceres', 'antispoof', 'liveness'];
 
 if (!existsSync(src)) {
-  console.log('[face-models] @vladmandic/face-api not installed yet, skipping');
+  console.log('[face-models] @vladmandic/human not installed yet, skipping');
   process.exit(0);
+}
+// Old face-api files from v2 are no longer used.
+for (const f of existsSync(join(process.cwd(), 'public', 'models'))
+  ? readdirSync(join(process.cwd(), 'public', 'models'))
+  : []) {
+  if (f !== 'human') rmSync(join(process.cwd(), 'public', 'models', f), { recursive: true, force: true });
 }
 mkdirSync(dest, { recursive: true });
 for (const f of readdirSync(src)) {
-  if (wanted.some((w) => f.startsWith(w))) cpSync(join(src, f), join(dest, f));
+  if (wanted.some((w) => f === `${w}.json` || f === `${w}.bin`)) cpSync(join(src, f), join(dest, f));
 }
-console.log('[face-models] copied to public/models');
+console.log('[face-models] copied Human models to public/models/human');

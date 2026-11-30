@@ -14,11 +14,11 @@ export function FaceConsentNotice() {
       </strong>
       <ul className="ml-4 list-disc space-y-1 text-muted">
         <li>
-          <b className="text-ink">What is stored:</b> up to 3 face templates, each 128 numbers worked out on
-          this device. No photo is sent or kept.
+          <b className="text-ink">What is stored:</b> 3 to 5 face templates (one per angle), each a list of
+          numbers worked out on this device. No photo is sent or kept.
         </li>
         <li>
-          <b className="text-ink">Why:</b> only to confirm it is you when you punch with Face ID.
+          <b className="text-ink">Why:</b> only to confirm it is you when you use Smart Punch.
         </li>
         <li>
           <b className="text-ink">Protection:</b> encrypted in the database, never exported (not even to the
@@ -29,8 +29,8 @@ export function FaceConsentNotice() {
           or leave.
         </li>
         <li>
-          <b className="text-ink">Your choice:</b> optional. You can always punch with location, the office
-          code or the web punch.
+          <b className="text-ink">Your choice:</b> optional. Without Face ID you can use the office code, or
+          punch with your manager’s approval.
         </li>
       </ul>
     </div>
@@ -67,12 +67,11 @@ export function FaceEnrol({ consentVersion, enrolled }: { consentVersion: string
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ descriptor }),
     });
-    const j = (await res.json()) as { error?: string; distance?: number; threshold?: number };
+    const j = (await res.json()) as { error?: string; similarity?: number; threshold?: number };
     if (!res.ok) return setMsg({ ok: false, text: j.error ?? 'That did not match.' });
-    const strength = Math.round((1 - (j.distance ?? 0) / (j.threshold ?? 0.5)) * 100);
     setMsg({
       ok: true,
-      text: `It’s you. Match strength ${Math.max(1, strength)}% (distance ${j.distance} ≤ ${j.threshold}).`,
+      text: `It’s you. Match score ${Math.round((j.similarity ?? 0) * 100)}% (needs ${Math.round((j.threshold ?? 0) * 100)}%).`,
     });
   }
 
@@ -119,7 +118,7 @@ export function FaceEnrol({ consentVersion, enrolled }: { consentVersion: string
         <>
           {!enrolled ? (
             <p className="text-sm text-muted">
-              Enrol once (about 10 seconds), then check in with your face from the Punch page.
+              Set up once (about 15 seconds, five angles), then use Smart Punch from the Punch page.
             </p>
           ) : null}
           <div className="flex flex-wrap gap-2">

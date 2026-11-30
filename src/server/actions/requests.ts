@@ -6,6 +6,7 @@ import { UserError } from '../errors';
 import { applyLeave, cancelLeave, decideLeave } from '../services/leave';
 import { applyRegularisation, cancelRegularisation, decideRegularisation } from '../services/regularisation';
 import { decideExpense, reimburseExpense, submitExpense } from '../services/expenses';
+import { decidePunch } from '../services/attendance';
 import { isHHMM, isISODate } from '@/lib/dates';
 import { parseRupeesToPaise } from '@/lib/money';
 
@@ -89,7 +90,7 @@ export async function decideAction(_: ActionState, fd: FormData) {
     const user = await requireUserOrThrow();
     const v = z
       .object({
-        kind: z.enum(['leave', 'reg', 'expense']),
+        kind: z.enum(['leave', 'reg', 'expense', 'punch']),
         id: z.string().min(1),
         decision: z.enum(['approve', 'reject']),
         comment: z.string().max(500).optional().default(''),
@@ -98,6 +99,7 @@ export async function decideAction(_: ActionState, fd: FormData) {
     const approve = v.decision === 'approve';
     if (v.kind === 'leave') await decideLeave(user, v.id, approve, v.comment);
     else if (v.kind === 'reg') await decideRegularisation(user, v.id, approve, v.comment);
+    else if (v.kind === 'punch') await decidePunch(user, v.id, approve, v.comment);
     else await decideExpense(user, v.id, approve, v.comment);
     return approve ? 'Approved.' : 'Rejected.';
   });

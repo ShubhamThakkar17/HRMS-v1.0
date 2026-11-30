@@ -1,9 +1,10 @@
+import path from 'node:path';
 import type { NextConfig } from 'next';
 
 const isDev = process.env.NODE_ENV !== 'production';
 
 // Strict security headers (Phase 12). 'unsafe-inline' scripts are needed for Next.js hydration
-// without a nonce; 'wasm-unsafe-eval' lets TensorFlow.js (face-api) run its WASM backend.
+// without a nonce; 'wasm-unsafe-eval' lets TensorFlow.js (inside the Human face engine) run WASM.
 const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ''}`,
@@ -31,8 +32,13 @@ const nextConfig: NextConfig = {
     optimizePackageImports: ['lucide-react'],
   },
   webpack(config) {
-    // face-api ships a prebundled TensorFlow.js that trips a harmless "critical dependency" warning.
-    config.ignoreWarnings = [...(config.ignoreWarnings ?? []), { module: /@vladmandic[\\/]face-api/ }];
+    // Always use Human's self-contained browser build (it only ever runs in the browser).
+    config.resolve.alias = {
+      ...config.resolve.alias,
+      '@vladmandic/human$': path.join(process.cwd(), 'node_modules/@vladmandic/human/dist/human.esm.js'),
+    };
+    // Human ships a prebundled TensorFlow.js that trips a harmless "critical dependency" warning.
+    config.ignoreWarnings = [...(config.ignoreWarnings ?? []), { module: /@vladmandic[\\/]human/ }];
     return config;
   },
   async headers() {

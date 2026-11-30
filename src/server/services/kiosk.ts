@@ -2,6 +2,7 @@ import 'server-only';
 import { db } from '../db';
 import { decryptString, encryptString, randomToken, safeEqualHex, sha256 } from '../crypto';
 import { writeAudit } from './audit';
+import { getSetting } from '../settings';
 import { requirePermission, type CurrentUser } from '../rbac';
 import { NotFoundError, UserError } from '../errors';
 import { kioskCode, newKioskSecret, secondsRemaining, verifyKioskCode } from '@/lib/kiosk';
@@ -42,18 +43,20 @@ export async function kioskDisplay(deviceId: string, token: string) {
   const d = await db.kioskDevice.findUnique({ where: { id: deviceId }, include: { office: true } });
   if (!d || d.revokedAt || !safeEqualHex(d.tokenHash, sha256(token))) return null;
   await db.kioskDevice.update({ where: { id: deviceId }, data: { lastSeenAt: new Date() } });
+  const { kioskStepS } = await getSetting('punch');
   const now = Date.now();
   return {
-    code: kioskCode(decryptString(d.secret), now),
-    secondsLeft: secondsRemaining(now),
+    code: kioskCode(decryptString(d.secret), now, kioskStepS),
+    secondsLeft: secondsRemaining(now, kioskStepS),
+    stepS: kioskStepS,
     office: d.office,
     name: d.name,
   };
 }
 
 /** Find the active kiosk whose current or previous code matches. */
-export async function resolveKioskCode(code: string) {
+export async function resolveKioskCode(code: string, stepS: number) {
   const devices = await db.kioskDevice.findMany({ where: { revokedAt: null }, include: { office: true } });
   const now = Date.now();
-  return devices.find((d) => verifyKioskCode(decryptString(d.secret), code, now)) ?? null;
+  return devices.find((d) => verifyKioskCode(decryptString(d.secret), code, now, stepS)) ?? null;
 }

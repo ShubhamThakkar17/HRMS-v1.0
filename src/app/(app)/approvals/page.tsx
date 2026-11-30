@@ -1,16 +1,33 @@
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
-import { CalendarHeart, CheckCheck, ClipboardEdit, Paperclip, ReceiptText, Wallet } from 'lucide-react';
+import {
+  CalendarHeart,
+  CheckCheck,
+  ClipboardEdit,
+  MapPinned,
+  Paperclip,
+  ReceiptText,
+  Wallet,
+} from 'lucide-react';
 import { requireUser } from '@/server/current-user';
 import { approvalsInbox } from '@/server/services/approvals';
 import { decideAction, reimburseAction } from '@/server/actions/requests';
 import { canSeeApprovals } from '@/lib/permissions';
-import { fmtDate, fmtShort, fromDbDate } from '@/lib/dates';
+import { fmtDate, fmtShort, fromDbDate, istTime } from '@/lib/dates';
+import { fmtDistance } from '@/lib/geo';
+import { METHOD_LABEL } from '@/lib/attendance-rules';
+import { SPOOF_LABEL } from '@/lib/spoof';
 import { formatINR } from '@/lib/money';
 import { ActionButton, DecideButtons } from '@/components/forms';
 import { Avatar, Empty, PageHead, Stack } from '@/components/ui';
 
 export const metadata = { title: 'Approvals' };
+
+const REVIEW_LABEL: Record<string, string> = {
+  OUTSIDE_GEOFENCE: 'Outside site',
+  SPOOF_SIGNAL: 'Location check',
+  FACE_FAILED: 'No Face ID',
+};
 
 function Request({
   name,
@@ -82,6 +99,49 @@ export default async function Approvals() {
         <div className="card">
           <Empty icon={<CheckCheck />}>All caught up. Nothing waits for you.</Empty>
         </div>
+      ) : null}
+      {decides && inbox.punches.length ? (
+        <Section title="Punches to review" count={inbox.punches.length}>
+          {inbox.punches.map((p) => (
+            <Request
+              key={p.id}
+              name={p.employee.name}
+              dept={p.employee.dept}
+              kind={REVIEW_LABEL[p.reviewReason ?? ''] ?? 'Review'}
+              icon={<MapPinned />}
+              title={`${p.direction === 'IN' ? 'Check-in' : 'Check-out'} ${fmtShort(fromDbDate(p.businessDate))} at ${istTime(p.at)}`}
+              detail={[
+                METHOD_LABEL[p.method],
+                p.distanceM != null
+                  ? `${fmtDistance(p.distanceM)} from ${p.office?.name ?? 'the nearest site'}`
+                  : null,
+                p.accuracyM != null ? `GPS ±${p.accuracyM} m` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              note={
+                <>
+                  {p.spoofSignals.length ? (
+                    <span className="text-bad">
+                      {p.spoofSignals.map((s) => (SPOOF_LABEL as Record<string, string>)[s] ?? s).join(', ')}
+                      .{' '}
+                    </span>
+                  ) : null}
+                  {p.lat != null && p.lng != null ? (
+                    <a
+                      href={`https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lng}#map=16/${p.lat}/${p.lng}`}
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      See on map
+                    </a>
+                  ) : null}
+                </>
+              }
+              actions={<DecideButtons action={decideAction} kind="punch" id={p.id} />}
+            />
+          ))}
+        </Section>
       ) : null}
       {decides && inbox.leaves.length ? (
         <Section title="Leave" count={inbox.leaves.length}>

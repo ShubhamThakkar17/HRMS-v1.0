@@ -6,9 +6,9 @@ import { GEO_RULE_LABEL, fmtDistance, parseLatLng, type GeoRuleCode } from '@/li
 import { ActionButton, Status, Submit } from './forms';
 
 const RULE_HELP: Record<GeoRuleCode, string> = {
-  ANY_OFFICE: 'Inside any office geofence.',
-  ASSIGNED_OFFICE: 'Only inside their own office.',
-  OFFICES_AND_ZONES: 'Any office, or one of the zones below (client sites, a home office).',
+  ASSIGNED_SITES: 'Only inside the work sites ticked below.',
+  ANY_OFFICE: 'Inside any work site (head office, branch or plant).',
+  OFFICES_AND_ZONES: 'Any work site, or one of the zones below (client sites, a home office).',
   ZONES_ONLY: 'Only the zones below. Good for field staff with a fixed territory.',
   ANYWHERE: 'No geofence. Location is still recorded with every punch.',
 };
@@ -25,6 +25,11 @@ export function GeofenceEditor({
   zones,
   workMode,
   canEdit,
+  fieldStaff,
+  sites,
+  assignedSiteIds,
+  policies,
+  shiftPolicyId,
 }: {
   employeeId: string;
   rule: GeoRuleCode;
@@ -32,6 +37,11 @@ export function GeofenceEditor({
   zones: { id: string; name: string; lat: number; lng: number; radiusM: number }[];
   workMode: string;
   canEdit: boolean;
+  fieldStaff: boolean;
+  sites: { id: string; name: string; kind: string; radiusM: number }[];
+  assignedSiteIds: string[];
+  policies: { id: string; name: string; isDefault: boolean }[];
+  shiftPolicyId: string | null;
 }) {
   const [policyState, policyAction] = useActionState(geoPolicyAction, null);
   const [zoneState, zoneAction] = useActionState(addZoneAction, null);
@@ -39,6 +49,7 @@ export function GeofenceEditor({
   const [radius, setRadius] = useState(150);
   const [locMsg, setLocMsg] = useState('');
   const [selRule, setSelRule] = useState<GeoRuleCode>(rule);
+  const [field, setField] = useState(fieldStaff);
   const preview = parseLatLng(where);
 
   const useMine = () => {
@@ -79,26 +90,81 @@ export function GeofenceEditor({
             </label>
           ))}
         </div>
+        <label
+          className={`flex items-start gap-2.5 rounded-xl border p-3 text-sm ${field ? 'border-brand bg-brand-soft' : 'border-line'}`}
+        >
+          <input
+            type="checkbox"
+            name="fieldStaff"
+            checked={field}
+            onChange={(e) => setField(e.target.checked)}
+            className="mt-0.5"
+            disabled={!canEdit}
+          />
+          <span>
+            <b>Field staff</b>
+            <span className="block text-[13px] text-muted">
+              Can punch anywhere (never blocked or flagged). While punched in, their phone shares its location
+              every few minutes after they agree to it. The punch area rule below is ignored.
+            </span>
+          </span>
+        </label>
+        <fieldset className="grid gap-2" disabled={!canEdit}>
+          <legend className="mb-1 text-sm font-semibold">Assigned work sites</legend>
+          {sites.length ? (
+            <div className="flex flex-wrap gap-2">
+              {sites.map((o) => (
+                <label
+                  key={o.id}
+                  className="flex items-center gap-2 rounded-full border border-line px-3 py-1.5 text-sm"
+                >
+                  <input
+                    type="checkbox"
+                    name="siteIds"
+                    value={o.id}
+                    defaultChecked={assignedSiteIds.includes(o.id)}
+                  />
+                  {o.name}
+                  <span className="text-xs text-muted">{fmtDistance(o.radiusM)}</span>
+                </label>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted">No work sites yet. Add them under Admin, Work sites.</p>
+          )}
+        </fieldset>
+        <label className="field max-w-sm">
+          Attendance policy
+          <select name="shiftPolicyId" defaultValue={shiftPolicyId ?? ''} disabled={!canEdit}>
+            <option value="">Company default</option>
+            {policies.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+                {p.isDefault ? ' (default)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="flex items-start gap-2.5 text-sm">
           <input
             type="checkbox"
             name="strict"
             defaultChecked={strict}
             className="mt-0.5"
-            disabled={!canEdit || selRule === 'ANYWHERE'}
+            disabled={!canEdit || selRule === 'ANYWHERE' || field}
           />
           <span>
             <b>Block punches outside these areas</b>
             <span className="block text-[13px] text-muted">
               Off: punches outside are still saved,{' '}
-              {workMode === 'OFFICE' ? 'and flagged for the manager' : 'and marked remote'}. On: they are
-              refused.
+              {workMode === 'OFFICE' ? 'and sent to the manager for approval' : 'and marked remote'}. On: they
+              are refused.
             </span>
           </span>
         </label>
         {canEdit ? (
           <div className="flex items-center gap-3">
-            <Submit>Save punch area</Submit>
+            <Submit>Save punch rules</Submit>
             <Status state={policyState} />
           </div>
         ) : null}

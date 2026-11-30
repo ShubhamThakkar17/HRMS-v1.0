@@ -22,9 +22,14 @@ export default async function KioskPage({
           <div className="opacity-80">
             {d.office.name} · {d.name}
           </div>
-          <KioskCode deviceId={deviceId} token={k} initial={{ code: d.code, secondsLeft: d.secondsLeft }} />
+          <KioskCode
+            deviceId={deviceId}
+            token={k}
+            initial={{ code: d.code, secondsLeft: d.secondsLeft, stepS: d.stepS }}
+          />
           <p className="max-w-[44ch] opacity-85">
-            Open the HRMS on your phone, go to Punch in and out, and enter this code under Office code.
+            Scan the QR code with your phone camera, or open Punch in the HRMS and type this code under Office
+            code.
           </p>
         </div>
       ) : (
