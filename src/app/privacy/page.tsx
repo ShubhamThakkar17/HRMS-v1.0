@@ -9,8 +9,9 @@ export default function Privacy() {
         <div className="text-[15px] font-bold tracking-[0.18em] text-brand">SILVER TOUCH</div>
         <h1 className="mt-2">HRMS privacy notice</h1>
         <p className="mt-1 text-muted">
-          Version location-v1 / face-v1, November 2026. Written for India’s Digital Personal Data Protection
-          Act, 2023 and the DPDP Rules, 2025.
+          Version location-v2 / face-v2 / tracking-v1, November 2026. Written with India’s Digital Personal
+          Data Protection Act, 2023 and the DPDP Rules, 2025 in mind. This notice is not legal advice; the
+          company’s legal team should review it.
         </p>
       </div>
       <section className="card grid gap-2">
@@ -24,12 +25,20 @@ export default function Privacy() {
             <b>Attendance punches</b>: time and method of each check-in and check-out.
           </li>
           <li>
-            <b>Location</b>, only at the moment you punch with GPS or Face ID: latitude, longitude, GPS
-            accuracy and the distance to the nearest office. We never track location at any other time.
+            <b>Location at punch time</b>: latitude, longitude, GPS accuracy, the matched work site, the
+            distance to it, and simple checks for fake-location apps (for example a reported accuracy of
+            exactly 0 m, or a jump faster than any vehicle).
           </li>
           <li>
-            <b>Face template</b>, only if you enrol in Face ID: up to three lists of 128 numbers computed on
-            your own device. No photo is sent to or stored on our servers.
+            <b>Live location (field staff only)</b>: if your role is marked as field staff and you agree, your
+            phone sends its location, accuracy and battery level every few minutes,{' '}
+            <b>only while you are punched in and the HRMS app is open</b>. It stops when you check out. Your
+            manager and HR use it to see where the field team is and to review routes. Nobody is tracked off
+            duty.
+          </li>
+          <li>
+            <b>Face template</b>, only if you set up Face ID: three to five lists of numbers computed on your
+            own device, plus the match score of each punch. No photo is sent to or stored on our servers.
           </li>
           <li>
             <b>Leave, attendance corrections and expense claims</b>, including receipts you upload.
@@ -57,8 +66,9 @@ export default function Privacy() {
         <ul className="ml-5 list-disc space-y-1.5">
           <li>
             Precise punch coordinates are deleted after the retention period set by HR (90 days by default).
-            The office and distance are kept as part of your attendance record.
+            The work site and distance are kept as part of your attendance record.
           </li>
+          <li>Live-location history is deleted after its own retention period (90 days by default).</li>
           <li>
             Your face template is kept while you use Face ID and is deleted the moment you withdraw consent.
           </li>
@@ -72,8 +82,12 @@ export default function Privacy() {
         <h2>Your choices and rights</h2>
         <ul className="ml-5 list-disc space-y-1.5">
           <li>
-            Face ID is optional. You can always punch with the office kiosk code, your location or the web
-            punch.
+            Face ID is optional. Without it you can punch with the office code, or with your manager’s
+            approval.
+          </li>
+          <li>
+            Field staff can withdraw live-location consent at any time under My profile. Punching still works;
+            your manager is told that location sharing is off.
           </li>
           <li>
             Withdraw Face ID consent at any time under My profile; your template is deleted immediately.

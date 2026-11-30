@@ -6,6 +6,8 @@ import { getSetting } from '@/server/settings';
 import { fmtDate, fmtDateTime, fromDbDate } from '@/lib/dates';
 import { Card, Facts, PageHead, Stack, Two } from '@/components/ui';
 import { FaceEnrol } from '@/components/face/face-enrol';
+import { ActionForm, Submit } from '@/components/forms';
+import { trackingConsentAction } from '@/server/actions/profile';
 
 export const metadata = { title: 'My profile' };
 
@@ -13,10 +15,11 @@ const MODE = { OFFICE: 'Office-based', HYBRID: 'Hybrid', REMOTE: 'Remote or fiel
 
 export default async function Profile() {
   const user = await requireUser();
-  const [e, face, punch] = await Promise.all([
+  const [e, face, punch, tracking] = await Promise.all([
     db.employee.findUniqueOrThrow({ where: { id: user.id }, include: { manager: true, office: true } }),
     faceStatus(user.id),
     getSetting('punch'),
+    db.consentRecord.findFirst({ where: { employeeId: user.id, kind: 'TRACKING', withdrawnAt: null } }),
   ]);
   return (
     <Stack>
@@ -44,13 +47,13 @@ export default async function Profile() {
             ]}
           />
         </Card>
-        <Card title="Face ID for punching">
+        <Card title="Face ID for Smart Punch">
           {!punch.face ? (
-            <p className="text-muted">Face punch is turned off for the company.</p>
+            <p className="text-muted">Smart Punch is turned off for the company.</p>
           ) : face ? (
             <div className="grid gap-3">
               <p>
-                Enrolled with {face.sampleCount} sample(s) on {fmtDateTime(face.consentAt)}. Consent version{' '}
+                Set up with {face.sampleCount} angles on {fmtDateTime(face.consentAt)}. Consent version{' '}
                 <span className="font-mono text-[13px]">{face.consentVersion}</span>.
               </p>
               <FaceEnrol consentVersion={FACE_CONSENT_VERSION} enrolled />
@@ -60,6 +63,23 @@ export default async function Profile() {
           )}
         </Card>
       </Two>
+      {e.fieldStaff ? (
+        <Card title="Live location (field staff)">
+          <div className="grid gap-3">
+            <p className="max-w-[70ch] text-muted">
+              While you are punched in and the app is open, your phone shares its location every few minutes.
+              It never runs when you are checked out.{' '}
+              {tracking
+                ? `You agreed on ${fmtDateTime(tracking.givenAt)}.`
+                : 'You have not agreed, so nothing is shared.'}
+            </p>
+            <ActionForm action={trackingConsentAction} reset={false} className="flex items-center gap-3">
+              <input type="hidden" name="give" value={tracking ? 'no' : 'yes'} />
+              <Submit>{tracking ? 'Stop sharing my location' : 'Agree to share while on duty'}</Submit>
+            </ActionForm>
+          </div>
+        </Card>
+      ) : null}
       <Card title="Your data">
         <div className="flex flex-wrap items-center gap-3">
           <p className="max-w-[70ch] text-muted">

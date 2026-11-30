@@ -13,10 +13,19 @@ export async function purgeOldCoordinates(now = new Date()) {
     where: { at: { lt: cutoff }, OR: [{ lat: { not: null } }, { lng: { not: null } }] },
     data: { lat: null, lng: null, accuracyM: null },
   });
+  // Live-tracking pings are deleted outright after their own retention period.
+  const { retentionDays } = await getSetting('tracking');
+  const pingCutoff = new Date(now.getTime() - retentionDays * 86_400_000);
+  const pings = await db.locationPing.deleteMany({ where: { at: { lt: pingCutoff } } });
   await db.$transaction((tx) =>
-    writeAudit(tx, null, 'retention.coords', 'Punch', null, { cleared: r.count, coordsDays }),
+    writeAudit(tx, null, 'retention.coords', 'Punch', null, {
+      cleared: r.count,
+      coordsDays,
+      pingsDeleted: pings.count,
+      trackingDays: retentionDays,
+    }),
   );
-  return { cleared: r.count, cutoff: cutoff.toISOString() };
+  return { cleared: r.count, cutoff: cutoff.toISOString(), pingsDeleted: pings.count };
 }
 
 /** Everything held about the signed-in person (no face template bytes). */
