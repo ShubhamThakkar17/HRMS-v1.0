@@ -37,17 +37,44 @@ test('rejecting needs a reason', async ({ page }) => {
   await expect(page.locator('article', { hasText: 'Team lunch on shoot day' })).toHaveCount(0);
 });
 
-test('quick web punch checks in and then out', async ({ page }) => {
+test('without Face ID an employee punches with manager approval, and the manager approves', async ({
+  browser,
+}) => {
+  const ctx = await browser.newContext({
+    geolocation: { latitude: 22.3073, longitude: 73.1813, accuracy: 15 },
+    permissions: ['geolocation'],
+  });
+  const page = await ctx.newPage();
   await login(page, 'divya');
+  // Web check-in is retired.
+  const web = await page.request.post('/api/punch', {
+    data: { method: 'WEB' },
+    headers: { origin: new URL(page.url()).origin },
+  });
+  expect(web.status()).toBe(400);
   await page.goto('/punch');
-  await page.getByRole('button', { name: /^Web/ }).click();
-  await page.getByRole('button', { name: 'Check in with Web' }).click();
-  await expect(page.getByText(/Checked in at \d\d:\d\d from the web/)).toBeVisible();
-  // The chosen method is remembered; the button now offers check-out.
-  await expect(page.getByRole('button', { name: 'Check out with Web' })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('link', { name: 'Set up Face ID' })).toBeVisible();
+  await page.getByRole('button', { name: 'Punch with manager approval' }).click();
+  await expect(
+    page.getByText(/Checked in at \d\d:\d\d\. Because Face ID was not used, your manager will approve it\./),
+  ).toBeVisible();
+  await ctx.close();
+
+  const m = await browser.newPage();
+  await login(m, 'rohan');
+  await m.goto('/approvals');
+  const row = m
+    .locator('section', { hasText: 'Punches to review' })
+    .locator('article', { hasText: 'Divya Rao' });
+  await expect(row.getByText('No Face ID')).toBeVisible();
+  await row.getByRole('button', { name: 'Approve' }).click();
+  await expect(m.locator('article', { hasText: 'Divya Rao' }).filter({ hasText: 'No Face ID' })).toHaveCount(
+    0,
+  );
+  await m.close();
 });
 
-test('location punch far from the office is flagged for the manager', async ({ browser }) => {
+test('a punch outside the work site is flagged for the manager', async ({ browser }) => {
   const ctx = await browser.newContext({
     geolocation: { latitude: 23.0675, longitude: 72.5714, accuracy: 20 },
     permissions: ['geolocation'],
@@ -55,10 +82,8 @@ test('location punch far from the office is flagged for the manager', async ({ b
   const page = await ctx.newPage();
   await login(page, 'ananya');
   await page.goto('/punch');
-  await page.getByRole('button', { name: /^Location/ }).click();
-  await page.getByRole('button', { name: 'Check in with Location' }).click();
-  await page.getByRole('button', { name: 'Agree and continue' }).click();
-  await expect(page.getByText(/outside your work area \(your manager will see it\)/)).toBeVisible();
+  await page.getByRole('button', { name: 'Punch with manager approval' }).click();
+  await expect(page.getByText(/Checked in at \d\d:\d\d\. .*manager/)).toBeVisible();
   await ctx.close();
 
   const m = await browser.newPage();
@@ -69,18 +94,33 @@ test('location punch far from the office is flagged for the manager', async ({ b
   await m.close();
 });
 
-test('inaccurate GPS readings are rejected', async ({ browser }) => {
+test('weak GPS for site staff points to the office code', async ({ browser }) => {
   const ctx = await browser.newContext({
-    geolocation: { latitude: 23.0225, longitude: 72.5714, accuracy: 400 },
+    geolocation: { latitude: 23.0225, longitude: 72.5714, accuracy: 90 },
     permissions: ['geolocation'],
   });
   const page = await ctx.newPage();
-  await login(page, 'harsh');
+  await login(page, 'pooja');
   await page.goto('/punch');
-  await page.getByRole('button', { name: /^Location/ }).click();
-  await page.getByRole('button', { name: 'Check in with Location' }).click();
-  await page.getByRole('button', { name: 'Agree and continue' }).click();
-  await expect(page.getByText(/only accurate to 400 m/)).toBeVisible({ timeout: 25_000 });
+  await page.getByRole('button', { name: 'Punch with manager approval' }).click();
+  await expect(page.getByText(/only accurate to ±90 m/)).toBeVisible({ timeout: 25_000 });
+  await page.getByRole('button', { name: 'Use office code' }).click();
+  await expect(page.getByLabel('Office code')).toBeVisible();
+  await ctx.close();
+});
+
+test('the face engine loads on the device and guides the person', async ({ browser }) => {
+  const ctx = await browser.newContext({ permissions: ['camera'] });
+  const page = await ctx.newPage();
+  await login(page, 'arjun');
+  await page.goto('/profile');
+  await page.getByRole('button', { name: 'Enrol my face' }).click();
+  await page.getByLabel(/I have read this and agree/).check();
+  await page.getByRole('button', { name: 'Start' }).click();
+  // Chromium's fake camera shows a test pattern, not a face: the engine must run and ask for a face.
+  await expect(
+    page.getByText(/Look straight at the camera · (Fit your face inside the oval|Too dark|Too bright)/),
+  ).toBeVisible({ timeout: 30_000 });
   await ctx.close();
 });
 
@@ -97,17 +137,18 @@ test('office kiosk code punches the employee in at the office', async ({ browser
   expect(code).toMatch(/^\d{6}$/);
 
   const p = await browser.newPage();
-  await login(p, 'harsh');
+  await login(p, 'neha');
   await p.goto('/punch');
-  await p.getByRole('button', { name: /^Office code/ }).click();
-  await p.getByRole('button', { name: 'Check in with Office code' }).click();
+  await p.getByRole('button', { name: 'Office code' }).click();
   await p.getByLabel('Office code').fill('000000' === code ? '111111' : '000000');
-  await p.getByRole('button', { name: 'Check in', exact: true }).click();
+  await p.getByRole('button', { name: /^Check (in|out)$/ }).click();
   await expect(p.getByText(/expired or is not valid/)).toBeVisible();
-  await p.getByRole('button', { name: 'Check in with Office code' }).click();
+  await p.getByRole('button', { name: 'Office code' }).click();
   await p.getByLabel('Office code').fill(code);
-  await p.getByRole('button', { name: 'Check in', exact: true }).click();
-  await expect(p.getByText(/Checked in at \d\d:\d\d at the office/)).toBeVisible();
+  await p.getByRole('button', { name: /^Check (in|out)$/ }).click();
+  await expect(p.getByText(/Checked (in|out) at \d\d:\d\d at your site/)).toBeVisible();
+  // The QR on the kiosk opens the punch page with the code filled in.
+  await expect(kiosk.getByRole('img', { name: 'QR code to punch' })).toBeVisible();
 
   // Revoking stops the code at once.
   await admin.reload();
@@ -256,16 +297,16 @@ test('HR sets a custom punch zone and the employee can punch there', async ({ br
   await login(hr, 'priya');
   await hr.goto('/hr/employees');
   await hr.getByRole('link', { name: 'Kunal Joshi' }).click();
-  const area = hr.locator('section', { hasText: 'Punch area' });
+  const area = hr.locator('section', { hasText: 'Punch rules' });
   await area.getByLabel('Name').fill('Print vendor, Naroda');
   await area
     .getByLabel('Google Maps link, or latitude, longitude')
     .fill('https://maps.google.com/?q=23.0700,72.6100');
   await area.getByRole('button', { name: 'Add zone' }).click();
   await expect(area.getByText('Zone added.')).toBeVisible();
-  await area.getByText('Any office or their own zones').click();
-  await area.getByRole('button', { name: 'Save punch area' }).click();
-  await expect(area.getByText('Punch area saved.')).toBeVisible();
+  await area.getByText('Any site or their own zones').click();
+  await area.getByRole('button', { name: 'Save punch rules' }).click();
+  await expect(area.getByText('Punch rules saved.')).toBeVisible();
   await hr.close();
 
   const ctx = await browser.newContext({
@@ -276,10 +317,30 @@ test('HR sets a custom punch zone and the employee can punch there', async ({ br
   await login(page, 'kunal');
   await page.goto('/punch');
   await expect(page.getByText('Print vendor, Naroda')).toBeVisible();
-  await page.getByRole('button', { name: /^Location/ }).click();
-  // Kunal already checked in today in the sample data, so this is a check-out.
-  await page.getByRole('button', { name: /^Check (in|out) with Location$/ }).click();
-  await page.getByRole('button', { name: 'Agree and continue' }).click();
-  await expect(page.getByText(/Checked (in|out) at \d\d:\d\d at Print vendor, Naroda/)).toBeVisible();
+  // Kunal has not set up Face ID, so the punch goes to his manager; the zone is recorded.
+  await page.getByRole('button', { name: 'Punch with manager approval' }).click();
+  await expect(page.getByText(/Checked (in|out) at \d\d:\d\d\. Because Face ID was not used/)).toBeVisible();
   await ctx.close();
+});
+
+test('HR sees work sites, policies, the monthly summary with penalties, and the live map', async ({
+  page,
+}) => {
+  await login(page, 'priya');
+  await page.goto('/admin/sites');
+  await expect(page.getByRole('heading', { name: 'Sanand plant' })).toBeVisible();
+  await expect(page.locator('.leaflet-container').first()).toBeVisible();
+  await page.goto('/hr/policies');
+  await expect(
+    page.getByText(/Every 3 × late arrival in a month → deduct 0.5 days from CL/).first(),
+  ).toBeVisible();
+  await page.goto('/hr/attendance/summary');
+  const sneha = page.locator('tr', { hasText: 'Sneha Patel' });
+  await expect(sneha).toBeVisible();
+  await page.goto('/team/live');
+  await expect(page.locator('li', { hasText: 'Harsh Vyas' })).toBeVisible();
+  await page.locator('li', { hasText: 'Harsh Vyas' }).getByRole('link', { name: 'Route' }).click();
+  await expect(page.getByText('Distance tracked')).toBeVisible();
+  await page.getByRole('link', { name: 'Previous day' }).click();
+  await expect(page.getByText(/Tracking paused \d+ min/).first()).toBeVisible();
 });

@@ -116,19 +116,19 @@ describe('attendance', () => {
   it('records IN then OUT, then refuses a third punch', async () => {
     const asha = await asUser(c.A.id);
     const at = istInstant(past, '09:50');
-    const r1 = await recordPunch(asha, { method: 'WEB' }, at);
+    const r1 = await recordPunch(asha, { method: 'KIOSK' }, at);
     expect(r1.direction).toBe('IN');
     expect(r1.day?.status).toBe('LATE');
-    const r2 = await recordPunch(asha, { method: 'WEB' }, istInstant(past, '12:00'));
+    const r2 = await recordPunch(asha, { method: 'KIOSK' }, istInstant(past, '12:00'));
     expect(r2.direction).toBe('OUT');
     expect(r2.day?.status).toBe('SHORT');
-    await expect(recordPunch(asha, { method: 'WEB' }, istInstant(past, '18:00'))).rejects.toThrow(
+    await expect(recordPunch(asha, { method: 'KIOSK' }, istInstant(past, '18:00'))).rejects.toThrow(
       /already checked in and out/,
     );
   });
 
   it('the nightly job marks absent anyone with no punch and no leave', async () => {
-    await recordPunch(await asUser(c.A.id), { method: 'WEB' }, istInstant(past, '09:20'));
+    await recordPunch(await asUser(c.A.id), { method: 'KIOSK' }, istInstant(past, '09:20'));
     const counts = await finaliseDay(past);
     expect(counts.ABSENT).toBe(6);
     expect(counts.PRESENT).toBe(1);
@@ -288,15 +288,28 @@ describe('expenses', () => {
 });
 
 describe('face', () => {
-  const vec = (v: number) => Array.from({ length: 128 }, () => v);
+  const vec = (v: number) => Array.from({ length: 1024 }, () => v);
   it('enrols with consent, matches, rate-limits failures, and withdrawal deletes the template', async () => {
     const asha = await asUser(c.A.id);
-    await expect(enrolFace(asha, [vec(0.1)], 'old')).rejects.toThrow(/consent/);
-    await enrolFace(asha, [vec(0.1), vec(0.11)], FACE_CONSENT_VERSION);
+    await expect(enrolFace(asha, [vec(0.1), vec(0.1), vec(0.1)], 'old')).rejects.toThrow(/consent/);
+    await expect(enrolFace(asha, [vec(0.1), vec(0.11)], FACE_CONSENT_VERSION)).rejects.toThrow(
+      /between 3 and 5/,
+    );
+    await expect(enrolFace(asha, [vec(0.1), vec(0.11), vec(0.6)], FACE_CONSENT_VERSION)).rejects.toThrow(
+      /same face/,
+    );
+    await enrolFace(asha, [vec(0.1), vec(0.11), vec(0.12)], FACE_CONSENT_VERSION);
     const stored = await db.faceTemplate.findUniqueOrThrow({ where: { employeeId: c.A.id } });
     expect(Buffer.from(stored.samples).toString('utf8')).not.toContain('0.1'); // encrypted at rest
-    expect((await matchFace(asha, vec(0.105))).distance).toBeLessThan(0.5);
-    for (let i = 0; i < 5; i++) await expect(matchFace(asha, vec(0.4))).rejects.toThrow(/did not match/);
+    expect((await matchFace(asha, vec(0.105))).similarity).toBeGreaterThanOrEqual(0.55);
+    // Old 128-number templates can no longer be compared.
+    await expect(
+      matchFace(
+        asha,
+        Array.from({ length: 128 }, () => 0.1),
+      ),
+    ).rejects.toThrow(/No usable face/);
+    for (let i = 0; i < 5; i++) await expect(matchFace(asha, vec(0.5))).rejects.toThrow(/did not match/);
     await expect(matchFace(asha, vec(0.1))).rejects.toThrow(/Too many failed/);
     await withdrawFace(asha);
     expect(await db.faceTemplate.count()).toBe(0);
@@ -311,9 +324,10 @@ describe('kiosk', () => {
     const shown = await kioskDisplay(device.id, token);
     expect(shown?.code).toMatch(/^\d{6}$/);
     expect(await kioskDisplay(device.id, 'wrong-token')).toBeNull();
-    expect((await resolveKioskCode(shown!.code))?.id).toBe(device.id);
+    expect(shown?.stepS).toBe(60);
+    expect((await resolveKioskCode(shown!.code, 60))?.id).toBe(device.id);
     await revokeKiosk(s, device.id);
-    expect(await resolveKioskCode(shown!.code)).toBeNull();
+    expect(await resolveKioskCode(shown!.code, 60)).toBeNull();
     expect(await kioskDisplay(device.id, token)).toBeNull();
   });
 });
@@ -337,6 +351,17 @@ describe('encryption keys', () => {
   });
 });
 
+const rules = (
+  rule: 'ANYWHERE' | 'ZONES_ONLY' | 'OFFICES_AND_ZONES' | 'ASSIGNED_SITES',
+  strict: boolean,
+) => ({
+  rule,
+  strict,
+  fieldStaff: false,
+  siteIds: [] as string[],
+  shiftPolicyId: null,
+});
+
 describe('per-employee geofencing', () => {
   const site = { name: 'Client site', lat: 23.2156, lng: 72.6369, radiusM: 300 };
   const atSite = { lat: 23.2158, lng: 72.637, accuracyM: 15 };
@@ -344,13 +369,13 @@ describe('per-employee geofencing', () => {
 
   it('only emp.edit can change it, and zones-only needs a zone', async () => {
     const { setGeoPolicy, addGeoZone } = await import('@/server/services/geofence');
-    await expect(setGeoPolicy(await asUser(c.M.id), c.A.id, 'ANYWHERE', false)).rejects.toBeInstanceOf(
+    await expect(setGeoPolicy(await asUser(c.M.id), c.A.id, rules('ANYWHERE', false))).rejects.toBeInstanceOf(
       ForbiddenError,
     );
     const hr = await asUser(c.H.id);
-    await expect(setGeoPolicy(hr, c.A.id, 'ZONES_ONLY', true)).rejects.toThrow(/at least one zone/);
+    await expect(setGeoPolicy(hr, c.A.id, rules('ZONES_ONLY', true))).rejects.toThrow(/at least one zone/);
     await addGeoZone(hr, c.A.id, site);
-    await setGeoPolicy(hr, c.A.id, 'ZONES_ONLY', true);
+    await setGeoPolicy(hr, c.A.id, rules('ZONES_ONLY', true));
     const e = await db.employee.findUniqueOrThrow({ where: { id: c.A.id } });
     expect(e).toMatchObject({ geoRule: 'ZONES_ONLY', geoStrict: true });
     expect(await db.auditLog.count({ where: { action: { startsWith: 'geofence.' } } })).toBe(2);
@@ -361,13 +386,20 @@ describe('per-employee geofencing', () => {
     const { handlePunch } = await import('@/server/services/punch');
     const hr = await asUser(c.H.id);
     await addGeoZone(hr, c.A.id, site);
-    await setGeoPolicy(hr, c.A.id, 'OFFICES_AND_ZONES', false);
+    await setGeoPolicy(hr, c.A.id, rules('OFFICES_AND_ZONES', false));
     const r = await handlePunch(await asUser(c.A.id), {
       method: 'GEO',
+      faceFailed: true,
       location: atSite,
       locationConsent: true,
     });
-    expect(r.punch).toMatchObject({ zoneName: 'Client site', officeId: null, flag: null });
+    expect(r.punch).toMatchObject({
+      zoneName: 'Client site',
+      officeId: null,
+      flag: null,
+      review: 'PENDING',
+      reviewReason: 'FACE_FAILED',
+    });
     expect(r.day?.remote).toBe(false);
   });
 
@@ -375,17 +407,24 @@ describe('per-employee geofencing', () => {
     const { setGeoPolicy } = await import('@/server/services/geofence');
     const { handlePunch } = await import('@/server/services/punch');
     const hr = await asUser(c.H.id);
-    await setGeoPolicy(hr, c.A.id, 'ASSIGNED_OFFICE', true);
+    await setGeoPolicy(hr, c.A.id, rules('ASSIGNED_SITES', true));
     await expect(
-      handlePunch(await asUser(c.A.id), { method: 'GEO', location: farAway, locationConsent: true }),
-    ).rejects.toThrow(/only allowed inside/);
-    await setGeoPolicy(hr, c.A.id, 'ASSIGNED_OFFICE', false);
+      handlePunch(await asUser(c.A.id), {
+        method: 'GEO',
+        faceFailed: true,
+        location: farAway,
+        locationConsent: true,
+      }),
+    ).rejects.toThrow(/only allowed at your work sites/);
+    await setGeoPolicy(hr, c.A.id, rules('ASSIGNED_SITES', false));
     const r = await handlePunch(await asUser(c.A.id), {
       method: 'GEO',
+      faceFailed: true,
       location: farAway,
       locationConsent: true,
     });
     expect(r.punch.flag).toBe('OUTSIDE_GEOFENCE');
+    expect(r.punch.inside).toBe(false);
   });
 });
 
@@ -424,5 +463,147 @@ describe('Google Sheets backup through the Apps Script receiver', () => {
       delete process.env.GOOGLE_SHEETS_WEBHOOK_SECRET;
       server.close();
     }
+  });
+});
+
+describe('v3: Smart Punch rules', () => {
+  const atHo = { lat: 23.0226, lng: 72.5715, accuracyM: 15 };
+  it('web check-in is retired', async () => {
+    const { handlePunch } = await import('@/server/services/punch');
+    await expect(handlePunch(await asUser(c.A.id), { method: 'WEB' })).rejects.toThrow(/retired/);
+  });
+  it('a location-only punch needs the Face ID fallback and always goes to the manager', async () => {
+    const { handlePunch } = await import('@/server/services/punch');
+    const asha = await asUser(c.A.id);
+    await expect(handlePunch(asha, { method: 'GEO', location: atHo, locationConsent: true })).rejects.toThrow(
+      /manager approval/,
+    );
+    const r = await handlePunch(asha, {
+      method: 'GEO',
+      faceFailed: true,
+      location: atHo,
+      locationConsent: true,
+    });
+    expect(r.punch).toMatchObject({ review: 'PENDING', reviewReason: 'FACE_FAILED', inside: true });
+  });
+  it('poor GPS for site staff asks for the office code', async () => {
+    const { handlePunch } = await import('@/server/services/punch');
+    await expect(
+      handlePunch(await asUser(c.A.id), {
+        method: 'GEO',
+        faceFailed: true,
+        location: { ...atHo, accuracyM: 90 },
+        locationConsent: true,
+      }),
+    ).rejects.toMatchObject({ code: 'POOR_ACCURACY' });
+  });
+  it('a smart punch needs liveness evidence, then records the match score', async () => {
+    const { handlePunch } = await import('@/server/services/punch');
+    const asha = await asUser(c.A.id);
+    const vec = (v: number) => Array.from({ length: 1024 }, () => v);
+    await enrolFace(asha, [vec(0.1), vec(0.1), vec(0.1)], FACE_CONSENT_VERSION);
+    await expect(
+      handlePunch(asha, { method: 'FACE', descriptor: vec(0.1), location: atHo, locationConsent: true }),
+    ).rejects.toThrow(/liveness/);
+    const r = await handlePunch(asha, {
+      method: 'FACE',
+      descriptor: vec(0.1),
+      location: atHo,
+      locationConsent: true,
+      liveness: { challenge: 'BLINK', live: 0.9, real: 0.9, ms: 2100 },
+    });
+    expect(r.punch).toMatchObject({ method: 'FACE', faceScore: 1, review: 'NONE', inside: true });
+    const audit = await db.auditLog.findFirstOrThrow({ where: { action: 'punch.in' } });
+    expect(audit.detail).toMatchObject({ faceScore: 1, liveness: { challenge: 'BLINK' } });
+  });
+});
+
+describe('v3: punch review', () => {
+  it('only the manager decides; a rejected punch stops counting', async () => {
+    const { handlePunch } = await import('@/server/services/punch');
+    const { decidePunch } = await import('@/server/services/attendance');
+    const far = { lat: 23.0675, lng: 72.5714, accuracyM: 20 };
+    const r = await handlePunch(await asUser(c.A.id), {
+      method: 'GEO',
+      faceFailed: true,
+      location: far,
+      locationConsent: true,
+    });
+    expect(r.punch.review).toBe('PENDING');
+    expect((await approvalsInbox(await asUser(c.M.id))).punches).toHaveLength(1);
+    await expect(decidePunch(await asUser(c.B.id), r.punch.id, true, '')).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    await expect(decidePunch(await asUser(c.M.id), r.punch.id, false, '')).rejects.toThrow(/reason/);
+    await decidePunch(await asUser(c.M.id), r.punch.id, false, 'Not at the office');
+    const day = await db.attendanceDay.findUnique({
+      where: { employeeId_businessDate: { employeeId: c.A.id, businessDate: toDbDate(businessDate()) } },
+    });
+    expect(day?.firstIn ?? null).toBeNull();
+    await expect(decidePunch(await asUser(c.M.id), r.punch.id, true, '')).rejects.toThrow(/already/);
+  });
+});
+
+describe('v3: attendance penalties', () => {
+  it('3 lates take half a day of CL; running again does not double it; no CL left means LOP', async () => {
+    const { applyPenalties } = await import('@/server/services/policies');
+    await db.penaltyRule.create({
+      data: { policyId: c.policy.id, trigger: 'LATE', threshold: 3, deductDays: 0.5, leaveTypeCode: 'CL' },
+    });
+    // Four late arrivals last month (09:55, grace ends 09:40).
+    const ym = addDays(`${businessDate().slice(0, 7)}-01`, -1).slice(0, 7);
+    let d = weekday(`${ym}-03`);
+    for (let i = 0; i < 4; i++) {
+      await recordPunch(await asUser(c.A.id), { method: 'KIOSK' }, istInstant(d, '09:55'));
+      await recordPunch(await asUser(c.A.id), { method: 'KIOSK' }, istInstant(d, '18:40'));
+      d = weekday(addDays(d, 1));
+    }
+    const hr = await asUser(c.H.id);
+    expect(await applyPenalties(hr, ym)).toMatchObject({ people: 1, totalDays: 0.5 });
+    await applyPenalties(hr, ym);
+    const year = Number(ym.slice(0, 4));
+    const cl = () =>
+      db.leaveBalance.findUniqueOrThrow({
+        where: { employeeId_leaveTypeCode_year: { employeeId: c.A.id, leaveTypeCode: 'CL', year } },
+      });
+    expect((await cl()).used).toBe(0.5);
+    expect(await db.attendancePenalty.count()).toBe(1);
+    // Spend all CL: the penalty becomes loss of pay, and the payroll preview counts it.
+    await db.leaveBalance.update({
+      where: { employeeId_leaveTypeCode_year: { employeeId: c.A.id, leaveTypeCode: 'CL', year } },
+      data: { used: 12 },
+    });
+    await applyPenalties(hr, ym);
+    const p = await db.attendancePenalty.findFirstOrThrow();
+    expect(p).toMatchObject({ fromLeaveDays: 0.5, lopDays: 0 }); // the earlier 0.5 was given back first
+    await db.leaveBalance.update({
+      where: { employeeId_leaveTypeCode_year: { employeeId: c.A.id, leaveTypeCode: 'CL', year } },
+      data: { used: 12.5 },
+    });
+    await applyPenalties(hr, ym);
+    expect(await db.attendancePenalty.findFirstOrThrow()).toMatchObject({ fromLeaveDays: 0, lopDays: 0.5 });
+    expect((await cl()).used).toBe(12);
+    await expect(applyPenalties(await asUser(c.M.id), ym)).rejects.toBeInstanceOf(ForbiddenError);
+    const slip = await payslipFor(c.A.id, ym);
+    expect(slip.penaltyLopDays).toBe(0.5);
+  });
+});
+
+describe('v3: live tracking', () => {
+  it('only field staff, only with consent, only while punched in', async () => {
+    const { recordPing, setTrackingConsent, liveTeam } = await import('@/server/services/tracking');
+    const ping = { lat: 23.1, lng: 72.6, accuracyM: 12, battery: 80 };
+    await expect(recordPing(await asUser(c.A.id), ping)).rejects.toBeInstanceOf(ForbiddenError);
+    await db.employee.update({ where: { id: c.A.id }, data: { fieldStaff: true } });
+    const asha = await asUser(c.A.id);
+    await expect(recordPing(asha, ping)).rejects.toMatchObject({ code: 'NEEDS_CONSENT' });
+    await setTrackingConsent(asha, true);
+    await expect(recordPing(asha, ping)).rejects.toMatchObject({ code: 'OFF_DUTY' });
+    await recordPunch(asha, { method: 'KIOSK' }, new Date(Date.now() - 2 * 3600_000));
+    await recordPing(asha, ping);
+    const team = await liveTeam(await asUser(c.M.id));
+    expect(team).toHaveLength(1);
+    expect(team[0]).toMatchObject({ onDuty: true, last: { battery: 80 } });
+    await expect(liveTeam(await asUser(c.B.id))).rejects.toBeInstanceOf(ForbiddenError);
   });
 });

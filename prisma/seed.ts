@@ -2,7 +2,13 @@
 import { type PunchMethod, type Prisma } from '@prisma/client';
 import { createPrismaClient } from '../src/server/prisma-client';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
-import { rebuildDay, type PunchLike } from '../src/lib/attendance-rules';
+import {
+  DEFAULT_POLICY,
+  rebuildDay,
+  type AttendancePolicy,
+  type PunchLike,
+} from '../src/lib/attendance-rules';
+import { allocatePenalties, summariseMonth } from '../src/lib/penalties';
 import { addDays, businessDate, eachDay, istInstant, toDbDate, type ISODate } from '../src/lib/dates';
 import { haversineM } from '../src/lib/geo';
 import { holidaySetFor, countWorkingDays, isWorkingDay } from '../src/lib/leave-rules';
@@ -252,6 +258,10 @@ async function main() {
   await db.$transaction([
     db.auditLog.deleteMany(),
     db.rateEvent.deleteMany(),
+    db.locationPing.deleteMany(),
+    db.attendancePenalty.deleteMany(),
+    db.penaltyRule.deleteMany(),
+    db.employeeSite.deleteMany(),
     db.verificationCode.deleteMany(),
     db.punch.deleteMany(),
     db.attendanceDay.deleteMany(),
@@ -268,7 +278,7 @@ async function main() {
     db.role.deleteMany(),
     db.holiday.deleteMany(),
     db.office.deleteMany(),
-    db.shift.deleteMany(),
+    db.shiftPolicy.deleteMany(),
     db.leaveType.deleteMany(),
     db.setting.deleteMany(),
   ]);
@@ -282,22 +292,82 @@ async function main() {
   }
 
   const ho = await db.office.create({
-    data: { code: 'HO', name: 'Head office, Ahmedabad', lat: 23.0225, lng: 72.5714, radiusM: 200 },
+    data: {
+      code: 'HO',
+      name: 'Head office, Ahmedabad',
+      kind: 'HEAD_OFFICE',
+      lat: 23.0225,
+      lng: 72.5714,
+      radiusM: 150,
+      address: 'Ashram Road, Ahmedabad',
+    },
   });
   const vdr = await db.office.create({
-    data: { code: 'VDR', name: 'Vadodara branch', lat: 22.3072, lng: 73.1812, radiusM: 200 },
+    data: { code: 'VDR', name: 'Vadodara branch', kind: 'BRANCH', lat: 22.3072, lng: 73.1812, radiusM: 150 },
+  });
+  // Three sample plants in Gujarat (invented sites at real industrial towns).
+  const snd = await db.office.create({
+    data: {
+      code: 'PLT-SND',
+      name: 'Sanand plant',
+      kind: 'PLANT',
+      lat: 22.9926,
+      lng: 72.3816,
+      radiusM: 300,
+      address: 'Sanand GIDC',
+    },
+  });
+  const hll = await db.office.create({
+    data: {
+      code: 'PLT-HLL',
+      name: 'Halol plant',
+      kind: 'PLANT',
+      lat: 22.5027,
+      lng: 73.4719,
+      radiusM: 300,
+      address: 'Halol GIDC',
+    },
+  });
+  await db.office.create({
+    data: {
+      code: 'PLT-DHJ',
+      name: 'Dahej plant',
+      kind: 'PLANT',
+      lat: 21.7051,
+      lng: 72.584,
+      radiusM: 400,
+      address: 'Dahej SEZ',
+    },
   });
   const offices = { HO: ho, VDR: vdr } as const;
-  const shift = await db.shift.create({
+
+  // Attendance policies: the general office shift (default) and an early plant shift.
+  const general = await db.shiftPolicy.create({
     data: {
-      name: 'General',
+      name: 'General shift',
       start: '09:30',
       end: '18:30',
-      lateAfter: '09:40',
-      shortDayHours: 4.5,
+      graceMin: 15,
+      earlyGraceMin: 15,
+      fullDayHours: 8,
+      halfDayHours: 4.5,
+      weeklyOff: [0, 6],
       isDefault: true,
     },
   });
+  const plantShift = await db.shiftPolicy.create({
+    data: {
+      name: 'Plant shift',
+      start: '08:00',
+      end: '17:00',
+      graceMin: 10,
+      earlyGraceMin: 10,
+      fullDayHours: 8,
+      halfDayHours: 4.5,
+      weeklyOff: [0, 6],
+    },
+  });
+  const policyOf: Record<string, AttendancePolicy> = { [general.id]: general, [plantShift.id]: plantShift };
 
   await db.leaveType.createMany({
     data: [
@@ -307,6 +377,13 @@ async function main() {
     ],
   });
   await db.holiday.createMany({ data: HOLIDAYS.map(([date, name]) => ({ date: toDbDate(date), name })) });
+  // Every 3 late arrivals in a month: half a day from casual leave (loss of pay when it runs out).
+  const lateRule = await db.penaltyRule.create({
+    data: { policyId: general.id, trigger: 'LATE', threshold: 3, deductDays: 0.5, leaveTypeCode: 'CL' },
+  });
+  await db.penaltyRule.create({
+    data: { policyId: plantShift.id, trigger: 'LATE', threshold: 3, deductDays: 0.5, leaveTypeCode: 'CL' },
+  });
   const holidays = holidaySetFor(
     HOLIDAYS.map(([date]) => ({ date, officeId: null })),
     null,
@@ -315,7 +392,32 @@ async function main() {
   await db.setting.createMany({
     data: [
       { key: 'company', value: { name: 'Silver Touch' } },
-      { key: 'punch', value: { web: true, geo: true, face: true, kiosk: true, faceThreshold: 0.5 } },
+      {
+        key: 'punch',
+        value: {
+          face: true,
+          kiosk: true,
+          faceMinSimilarity: 0.55,
+          fallbackAccuracyM: 50,
+          kioskStepS: 60,
+          challenges: ['BLINK', 'TURN', 'SMILE'],
+          challengeTimeoutS: 5,
+        },
+      },
+      { key: 'tracking', value: { intervalMin: 10, retentionDays: 90, stopMinutes: 15 } },
+      { key: 'sites', value: { defaultRadiusM: 100 } },
+      // Fresh v3 data needs none of the upgrade steps in scripts/data-migrations.ts.
+      {
+        key: 'dataMigrations',
+        value: [
+          'v3-demo-reseed',
+          'v3-role-permissions',
+          'v3-delete-web-punches',
+          'v3-reset-old-face-templates',
+          'v3-punch-settings',
+          'v3-default-late-rule',
+        ],
+      },
       { key: 'retention', value: { coordsDays: 90 } },
       {
         key: 'sheets',
@@ -352,6 +454,18 @@ async function main() {
     if (p[5])
       await db.employee.update({ where: { id: ids.get(p[0])! }, data: { managerId: ids.get(p[5])! } });
   const id = (code: string) => ids.get(code)!;
+  // Harsh works in the field; Manish runs the plants on the plant shift; Vikram can punch at every plant.
+  await db.employee.update({ where: { id: id('E014') }, data: { fieldStaff: true, geoRule: 'ANYWHERE' } });
+  await db.employee.update({ where: { id: id('E013') }, data: { shiftPolicyId: plantShift.id } });
+  await db.employeeSite.createMany({
+    data: [
+      { employeeId: id('E013'), officeId: snd.id },
+      { employeeId: id('E013'), officeId: hll.id },
+      { employeeId: id('E012'), officeId: snd.id },
+      { employeeId: id('E012'), officeId: hll.id },
+    ],
+  });
+  const policyFor = (code: string) => (code === 'E013' ? plantShift : general);
 
   // Leave balances for this year (and last year, so the 1 January carry-forward has data).
   const types = await db.leaveType.findMany();
@@ -461,40 +575,83 @@ async function main() {
     const o = offices[officeCode];
     if (mode === 'REMOTE') {
       const c = jitter(client, 300);
-      return { method: 'GEO', ...c, distanceM: haversineM(c.lat, c.lng, ho.lat, ho.lng), officeId: null };
+      return {
+        method: 'FACE',
+        ...c,
+        distanceM: haversineM(c.lat, c.lng, ho.lat, ho.lng),
+        officeId: null,
+        inside: false,
+        faceScore: +(0.62 + r() * 0.3).toFixed(2),
+      };
     }
     if (remoteDay) {
       const h = jitter({ lat: ho.lat + 0.03, lng: ho.lng + 0.02 }, 80);
-      return { method: 'GEO', ...h, distanceM: haversineM(h.lat, h.lng, ho.lat, ho.lng), officeId: null };
+      return {
+        method: 'FACE',
+        ...h,
+        distanceM: haversineM(h.lat, h.lng, ho.lat, ho.lng),
+        officeId: null,
+        inside: false,
+        faceScore: +(0.62 + r() * 0.3).toFixed(2),
+      };
     }
     const x = r();
-    if (x < 0.55) {
+    if (x < 0.7) {
       const j = jitter(o, 60);
       return {
         method: 'FACE',
         ...j,
         distanceM: haversineM(j.lat, j.lng, o.lat, o.lng),
         officeId: o.id,
-        faceScore: +(0.28 + r() * 0.15).toFixed(2),
+        inside: true,
+        faceScore: +(0.62 + r() * 0.3).toFixed(2),
       };
     }
-    if (x < 0.8)
-      return { method: 'KIOSK', lat: o.lat, lng: o.lng, accuracyM: 0, distanceM: 0, officeId: o.id };
-    if (x < 0.95) {
-      const j = jitter(o, 120);
-      return { method: 'GEO', ...j, distanceM: haversineM(j.lat, j.lng, o.lat, o.lng), officeId: o.id };
-    }
-    return { method: 'WEB', officeId: null };
+    return {
+      method: 'KIOSK',
+      lat: o.lat,
+      lng: o.lng,
+      accuracyM: 0,
+      distanceM: 0,
+      officeId: o.id,
+      inside: true,
+    };
   }
   const start = addDays(t, -45);
+  // Penalty scenario: Sneha is late on four working days this month (3 lates = half a day of CL).
+  const sneLate = new Set(
+    eachDay(`${t.slice(0, 7)}-01`, addDays(t, -1))
+      .filter((d) => isWorkingDay(d, holidays))
+      .slice(0, 4),
+  );
   for (const p of PEOPLE) {
     const [code, , , , , , joined, mode, officeCode] = p;
     for (const d of eachDay(start, addDays(t, -1))) {
       if (!isWorkingDay(d, holidays) || joined > d || onLeave(code, d)) continue;
       if (r() < 0.05) continue; // the odd absence
-      const meta = punchMeta(mode, officeCode as 'HO' | 'VDR', mode === 'HYBRID' && r() < 0.3);
-      const inAt = istInstant(d, hm(540 + Math.floor(r() * 58)));
-      const outAt = istInstant(d, hm(1065 + Math.floor(r() * 90)));
+      let meta = punchMeta(mode, officeCode as 'HO' | 'VDR', mode === 'HYBRID' && r() < 0.3);
+      const pol = policyFor(code);
+      const startMin = Number(pol.start.slice(0, 2)) * 60 + Number(pol.start.slice(3));
+      const endMin = Number(pol.end.slice(0, 2)) * 60 + Number(pol.end.slice(3));
+      // On time (up to 10 min before or after the start), with the odd late arrival.
+      let inMin = startMin - 20 + Math.floor(r() * 30);
+      if (r() < 0.04) inMin = startMin + pol.graceMin + 5 + Math.floor(r() * 30);
+      if (code === 'E009' && sneLate.has(d)) inMin = startMin + pol.graceMin + 8 + Math.floor(r() * 25);
+      const outMin = endMin + Math.floor(r() * 50) - (r() < 0.03 ? 45 : 0);
+      if (code === 'E013') {
+        const site = r() < 0.6 ? snd : hll;
+        const j = jitter(site, 120);
+        meta = {
+          method: 'FACE',
+          ...j,
+          distanceM: haversineM(j.lat, j.lng, site.lat, site.lng),
+          officeId: site.id,
+          inside: true,
+          faceScore: +(0.62 + r() * 0.3).toFixed(2),
+        };
+      }
+      const inAt = istInstant(d, hm(inMin));
+      const outAt = istInstant(d, hm(outMin));
       punches.push({ employeeId: id(code), at: inAt, businessDate: toDbDate(d), direction: 'IN', ...meta });
       punches.push({
         employeeId: id(code),
@@ -502,14 +659,23 @@ async function main() {
         businessDate: toDbDate(d),
         direction: 'OUT',
         ...meta,
-        faceScore: meta.faceScore ? +(0.28 + r() * 0.15).toFixed(2) : null,
+        faceScore: meta.faceScore ? +(0.62 + r() * 0.3).toFixed(2) : null,
       });
     }
-    if (isWorkingDay(t, holidays) && !['E007', 'E011', 'E014'].includes(code) && !onLeave(code, t)) {
+    const todayIn = istInstant(
+      t,
+      hm(Number(policyFor(code).start.slice(0, 2)) * 60 - 15 + Math.floor(r() * 25)),
+    );
+    if (
+      isWorkingDay(t, holidays) &&
+      !['E007', 'E011', 'E013', 'E014'].includes(code) &&
+      !onLeave(code, t) &&
+      todayIn <= new Date()
+    ) {
       const meta = punchMeta(mode, officeCode as 'HO' | 'VDR', false);
       punches.push({
         employeeId: id(code),
-        at: istInstant(t, hm(540 + Math.floor(r() * 45))),
+        at: todayIn,
         businessDate: toDbDate(t),
         direction: 'IN',
         ...meta,
@@ -526,14 +692,17 @@ async function main() {
   );
   if (far)
     Object.assign(far, {
-      method: 'GEO' as PunchMethod,
+      method: 'FACE' as PunchMethod,
       lat: 23.07,
       lng: 72.61,
       accuracyM: 18,
       distanceM: haversineM(23.07, 72.61, ho.lat, ho.lng),
       officeId: null,
+      inside: false,
       flag: 'OUTSIDE_GEOFENCE',
-      faceScore: null,
+      review: 'PENDING',
+      reviewReason: 'OUTSIDE_GEOFENCE',
+      faceScore: 0.81,
     });
 
   // Regularisations (and the punch gaps they explain).
@@ -552,6 +721,132 @@ async function main() {
   };
   drop('E008', rg1, 'OUT');
   drop('E013', rg2);
+
+  // Manish could not use Face ID at the Sanand plant this morning: punched with manager approval.
+  const manishIn = istInstant(t, '07:52');
+  if (isWorkingDay(t, holidays) && manishIn <= new Date()) {
+    const j = jitter(snd, 80);
+    punches.push({
+      employeeId: id('E013'),
+      at: manishIn,
+      businessDate: toDbDate(t),
+      direction: 'IN',
+      method: 'GEO',
+      ...j,
+      distanceM: haversineM(j.lat, j.lng, snd.lat, snd.lng),
+      officeId: snd.id,
+      inside: true,
+      review: 'PENDING',
+      reviewReason: 'FACE_FAILED',
+    });
+  }
+
+  // Harsh (field sales): live-location pings on his last working day and today so far, with client
+  // visits (stops over 15 minutes) and one gap where his phone was asleep ("tracking paused").
+  const pings: Prisma.LocationPingCreateManyInput[] = [];
+  const HARSH_STOPS = [
+    { lat: 23.0225, lng: 72.5714, name: 'Head office' },
+    { lat: 23.2156, lng: 72.6369, name: 'Client, Gandhinagar' },
+    { lat: 23.1013, lng: 72.5407, name: 'Client, Chandkheda' },
+    { lat: 23.0469, lng: 72.5301, name: 'Client, Navrangpura' },
+  ];
+  function harshDay(d: ISODate, until: Date) {
+    const startAt = istInstant(d, '09:05');
+    if (startAt > until) return;
+    let at = startAt.getTime();
+    let battery = 92;
+    const out: Prisma.LocationPingCreateManyInput[] = [];
+    const add = (lat: number, lng: number) => {
+      if (at > until.getTime()) return false;
+      out.push({
+        employeeId: id('E014'),
+        at: new Date(at),
+        businessDate: toDbDate(d),
+        lat: +(lat + (r() - 0.5) * 0.0004).toFixed(6),
+        lng: +(lng + (r() - 0.5) * 0.0004).toFixed(6),
+        accuracyM: 8 + Math.floor(r() * 20),
+        speedMps: null,
+        battery: Math.max(15, Math.round(battery)),
+        charging: false,
+      });
+      battery -= 0.9;
+      at += 10 * 60_000;
+      return true;
+    };
+    for (let k = 0; k < HARSH_STOPS.length; k++) {
+      const a = HARSH_STOPS[k]!;
+      // Stay 30-50 minutes at each place.
+      const stay = 3 + Math.floor(r() * 3);
+      for (let i = 0; i < stay; i++) if (!add(a.lat, a.lng)) return pings.push(...out);
+      const b = HARSH_STOPS[(k + 1) % HARSH_STOPS.length]!;
+      // Travel to the next place over three pings. After the second visit the phone sleeps for 40 minutes.
+      if (k === 1) at += 40 * 60_000;
+      for (let i = 1; i <= 3; i++)
+        if (!add(a.lat + ((b.lat - a.lat) * i) / 4, a.lng + ((b.lng - a.lng) * i) / 4))
+          return pings.push(...out);
+    }
+    pings.push(...out);
+  }
+  const harshPrev = workdayNear(addDays(t, -1), -1);
+  harshDay(harshPrev, istInstant(harshPrev, '18:30'));
+  // His punches that day match the route.
+  drop('E014', harshPrev);
+  const harshPrevPings = pings.filter(
+    (x) => (x.businessDate as Date).getTime() === toDbDate(harshPrev).getTime(),
+  );
+  const fp = harshPrevPings[0]!;
+  const lp = harshPrevPings[harshPrevPings.length - 1]!;
+  punches.push(
+    {
+      employeeId: id('E014'),
+      at: fp.at as Date,
+      businessDate: toDbDate(harshPrev),
+      direction: 'IN',
+      method: 'FACE',
+      lat: fp.lat,
+      lng: fp.lng,
+      accuracyM: fp.accuracyM,
+      distanceM: 0,
+      officeId: ho.id,
+      inside: true,
+      faceScore: 0.84,
+    },
+    {
+      employeeId: id('E014'),
+      at: new Date((lp.at as Date).getTime() + 60_000),
+      businessDate: toDbDate(harshPrev),
+      direction: 'OUT',
+      method: 'FACE',
+      lat: lp.lat,
+      lng: lp.lng,
+      accuracyM: lp.accuracyM,
+      distanceM: haversineM(lp.lat, lp.lng, ho.lat, ho.lng),
+      officeId: null,
+      inside: false,
+      faceScore: 0.79,
+    },
+  );
+  if (isWorkingDay(t, holidays)) {
+    const before = pings.length;
+    harshDay(t, new Date());
+    const first = pings[before];
+    if (first)
+      punches.push({
+        employeeId: id('E014'),
+        at: new Date((first.at as Date).getTime() - 60_000),
+        businessDate: toDbDate(t),
+        direction: 'IN',
+        method: 'FACE',
+        lat: first.lat,
+        lng: first.lng,
+        accuracyM: first.accuracyM,
+        distanceM: 0,
+        officeId: ho.id,
+        inside: true,
+        faceScore: 0.86,
+      });
+  }
+  await db.locationPing.createMany({ data: pings });
   await db.punch.createMany({ data: punches });
 
   await db.regularisation.createMany({
@@ -603,7 +898,13 @@ async function main() {
     for (const d of eachDay(start, t)) {
       if (joined > d) continue;
       const ps = byKey.get(`${id(code)}|${d}`) ?? [];
-      const res = rebuildDay(ps, { date: d, shift, isHoliday: holidays.has(d), onLeave: onLeave(code, d) });
+      const res = rebuildDay(ps, {
+        date: d,
+        policy: policyOf[policyFor(code).id] ?? DEFAULT_POLICY,
+        isHoliday: holidays.has(d),
+        onLeave: onLeave(code, d),
+        closed: d < t,
+      });
       if (d === t && !ps.length && res.status === 'ABSENT') continue;
       dayRows.push({
         employeeId: id(code),
@@ -617,11 +918,94 @@ async function main() {
         officeId: res.officeId,
         remote: res.remote,
         flagged: res.flagged,
+        late: res.late,
+        lateMin: res.lateMin,
+        earlyLeave: res.earlyLeave,
+        earlyMin: res.earlyMin,
+        missingPunch: res.missingPunch,
+        shortfall: res.shortfall,
         finalised: d < t,
       });
     }
   }
   await db.attendanceDay.createMany({ data: dayRows });
+
+  // Attendance penalties for last month and this month so far (late marks → half a day of CL).
+  for (const ym of [addDays(`${t.slice(0, 7)}-01`, -1).slice(0, 7), t.slice(0, 7)]) {
+    for (const p of PEOPLE) {
+      const code = p[0];
+      const rows = dayRows.filter(
+        (x) => x.employeeId === id(code) && (x.businessDate as Date).toISOString().startsWith(ym),
+      );
+      const counts = summariseMonth(
+        rows.map((x) => ({
+          status: x.status as string,
+          late: !!x.late,
+          earlyLeave: !!x.earlyLeave,
+          missingPunch: !!x.missingPunch,
+          shortfall: !!x.shortfall,
+        })),
+      );
+      const rule =
+        code === 'E013'
+          ? await db.penaltyRule.findFirstOrThrow({ where: { policyId: plantShift.id } })
+          : lateRule;
+      const bal = await db.leaveBalance.findUniqueOrThrow({
+        where: {
+          employeeId_leaveTypeCode_year: {
+            employeeId: id(code),
+            leaveTypeCode: 'CL',
+            year: Number(ym.slice(0, 4)),
+          },
+        },
+      });
+      const [a] = allocatePenalties(counts, [{ ...rule, trigger: 'LATE' }], {
+        CL: bal.opening + bal.accrued - bal.used,
+      });
+      if (!a || a.days <= 0) continue;
+      await db.attendancePenalty.create({
+        data: {
+          employeeId: id(code),
+          ruleId: rule.id,
+          month: ym,
+          occurrences: a.occurrences,
+          days: a.days,
+          fromLeaveDays: a.fromLeaveDays,
+          lopDays: a.lopDays,
+          leaveTypeCode: 'CL',
+        },
+      });
+      if (a.fromLeaveDays)
+        await db.leaveBalance.update({
+          where: {
+            employeeId_leaveTypeCode_year: {
+              employeeId: id(code),
+              leaveTypeCode: 'CL',
+              year: Number(ym.slice(0, 4)),
+            },
+          },
+          data: { used: { increment: a.fromLeaveDays } },
+        });
+    }
+  }
+
+  // Consent: everyone has agreed to the punch-time location notice; Harsh also to live tracking.
+  await db.consentRecord.createMany({
+    data: [
+      ...PEOPLE.map((p) => ({
+        employeeId: id(p[0]),
+        kind: 'LOCATION' as const,
+        version: 'location-v2-2026-11',
+        givenAt: istInstant(start, '09:00'),
+      })),
+      {
+        employeeId: id('E014'),
+        kind: 'TRACKING' as const,
+        version: 'tracking-v1-2026-11',
+        givenAt: istInstant(start, '09:00'),
+      },
+    ],
+  });
 
   // Expense claims.
   const ex = (
@@ -699,8 +1083,8 @@ async function main() {
         publishedAt: istInstant(addDays(t, -3), '10:00'),
       },
       {
-        title: 'Face punch is open for the pilot',
-        body: 'Enrol your face once under My profile, then check in from the Punch page.',
+        title: 'Smart Punch is here',
+        body: 'Set up Face ID once under My profile (five quick angles), then check in with face and location in one tap. Web check-in has been retired.',
         authorId: id('E002'),
         publishedAt: istInstant(addDays(t, -2), '10:00'),
       },
@@ -730,7 +1114,7 @@ async function main() {
       action: 'seed',
       entity: 'System',
       entityId: null,
-      detail: { employees: PEOPLE.length, punches: all.length, days: dayRows.length },
+      detail: { employees: PEOPLE.length, punches: all.length, days: dayRows.length, pings: pings.length },
     },
   });
   console.log(`Done: ${PEOPLE.length} employees, ${all.length} punches, ${dayRows.length} attendance days.`);
