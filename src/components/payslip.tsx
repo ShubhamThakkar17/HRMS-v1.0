@@ -64,7 +64,10 @@ export function PayslipView({ slip, company }: { slip: Slip; company: string }) 
               <td className="num">{slip.workingDays}</td>
             </tr>
             <tr>
-              <td>Loss of pay (absent{slip.beforeJoinDays ? ', before joining' : ''})</td>
+              <td>
+                Loss of pay (absent{slip.beforeJoinDays ? ', before joining' : ''}
+                {slip.penaltyLopDays ? `, ${slip.penaltyLopDays} d attendance penalty` : ''})
+              </td>
               <td className="num">{slip.lopDays}</td>
             </tr>
             <tr>

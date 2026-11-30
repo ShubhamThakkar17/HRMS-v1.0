@@ -10,9 +10,8 @@ import {
   setSheetId,
   updateAnnouncement,
   updatePunchSettings,
-  updateShift,
-  upsertOffice,
 } from '../services/company';
+import { CHALLENGES } from '../settings';
 import { upsertLeaveType } from '../services/leave';
 import { registerKiosk, revokeKiosk } from '../services/kiosk';
 import { syncToSheets } from '../services/sheets';
@@ -68,63 +67,41 @@ export async function announcementAction(_: ActionState, fd: FormData) {
   });
 }
 
-export async function officeAction(_: ActionState, fd: FormData) {
-  return act(async () => {
-    const v = z
-      .object({
-        id: z.string().optional(),
-        code: z
-          .string()
-          .trim()
-          .toUpperCase()
-          .regex(/^[A-Z0-9-]{2,10}$/, 'Code: 2–10 letters or digits.'),
-        name: z.string().trim().min(2, 'Name the office.').max(80),
-        lat: z.coerce.number().min(-90).max(90),
-        lng: z.coerce.number().min(-180).max(180),
-        radiusM: z.coerce.number().int().min(50, 'Radius at least 50 m.').max(5000),
-      })
-      .parse(formObject(fd));
-    await upsertOffice(await requireUserOrThrow(), {
-      ...v,
-      id: v.id || undefined,
-      faceEnabled: fd.get('faceEnabled') === 'on',
-      geoEnabled: fd.get('geoEnabled') === 'on',
-    });
-    return 'Office saved.';
-  });
-}
-
-export async function shiftAction(_: ActionState, fd: FormData) {
-  return act(async () => {
-    const v = z
-      .object({
-        start: z.string(),
-        end: z.string(),
-        lateAfter: z.string(),
-        shortDayHours: z.coerce.number().min(1).max(12),
-      })
-      .parse(formObject(fd));
-    await updateShift(await requireUserOrThrow(), v);
-    return 'Shift saved. New punches use these rules.';
-  });
-}
-
 export async function punchSettingsAction(_: ActionState, fd: FormData) {
   return act(async () => {
-    const threshold = z.coerce.number().min(0.2).max(0.8).parse(fd.get('faceThreshold'));
-    const coordsDays = z.coerce.number().int().min(7).max(3650).parse(fd.get('coordsDays'));
-    await updatePunchSettings(
-      await requireUserOrThrow(),
-      {
-        web: fd.get('web') === 'on',
-        geo: fd.get('geo') === 'on',
-        face: fd.get('face') === 'on',
-        kiosk: fd.get('kiosk') === 'on',
-        faceThreshold: threshold,
+    const n = (k: string) => fd.get(k);
+    const v = z
+      .object({
+        faceMinSimilarity: z.coerce.number().min(0.3).max(0.95),
+        fallbackAccuracyM: z.coerce.number().int().min(10).max(150),
+        kioskStepS: z.coerce.number().int().min(30).max(300),
+        challengeTimeoutS: z.coerce.number().int().min(3).max(20),
+        intervalMin: z.coerce.number().int().min(1).max(60),
+        retentionDays: z.coerce.number().int().min(7).max(365),
+        stopMinutes: z.coerce.number().int().min(5).max(120),
+        defaultRadiusM: z.coerce.number().int().min(25).max(5000),
+        coordsDays: z.coerce.number().int().min(7).max(3650),
+      })
+      .parse(formObject(fd));
+    const challenges = z
+      .array(z.enum(CHALLENGES))
+      .min(1, 'Keep at least one liveness challenge.')
+      .parse(fd.getAll('challenges').map(String));
+    await updatePunchSettings(await requireUserOrThrow(), {
+      punch: {
+        face: n('face') === 'on',
+        kiosk: n('kiosk') === 'on',
+        faceMinSimilarity: v.faceMinSimilarity,
+        fallbackAccuracyM: v.fallbackAccuracyM,
+        kioskStepS: v.kioskStepS,
+        challenges,
+        challengeTimeoutS: v.challengeTimeoutS,
       },
-      coordsDays,
-    );
-    return 'Punch rules saved.';
+      tracking: { intervalMin: v.intervalMin, retentionDays: v.retentionDays, stopMinutes: v.stopMinutes },
+      sites: { defaultRadiusM: v.defaultRadiusM },
+      coordsDays: v.coordsDays,
+    });
+    return 'Settings saved.';
   });
 }
 

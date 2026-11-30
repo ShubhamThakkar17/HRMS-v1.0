@@ -13,6 +13,7 @@ function slipFrom(
   ym: string,
   days: CalendarDay[],
   holidays: { date: string; officeId: string | null }[],
+  penaltyLop = 0,
 ) {
   const { from, to } = monthRange(ym);
   const today = businessDate();
@@ -41,8 +42,23 @@ function slipFrom(
     ym,
     absentDays: absent,
     beforeJoinDays: beforeJoin,
-    ...computePayslip({ ctcPaise: Number(e.ctcPaise), workingDays: working, lopDays: lop }),
+    penaltyLopDays: penaltyLop,
+    ...computePayslip({
+      ctcPaise: Number(e.ctcPaise),
+      workingDays: working,
+      lopDays: Math.min(working, lop + penaltyLop),
+    }),
   };
+}
+
+/** Loss-of-pay days from attendance penalties (late marks etc.) for the month. */
+async function penaltyLopBy(ym: string, ids: string[]) {
+  const rows = await db.attendancePenalty.groupBy({
+    by: ['employeeId'],
+    where: { month: ym, employeeId: { in: ids } },
+    _sum: { lopDays: true },
+  });
+  return new Map(rows.map((r) => [r.employeeId, r._sum.lopDays ?? 0]));
 }
 
 async function monthHolidays(ym: string) {
@@ -51,12 +67,16 @@ async function monthHolidays(ym: string) {
   return rows.map((h) => ({ date: fromDbDate(h.date), officeId: h.officeId }));
 }
 
-/** Payroll preview for one employee and month: gross from CTC, LOP from absent working days and days before joining. */
+/** Payroll preview for one employee and month: gross from CTC, LOP from absent days, days before joining and attendance penalties. */
 export async function payslipFor(employeeId: string, ym: string) {
   const e = await db.employee.findUniqueOrThrow({ where: { id: employeeId }, include: { office: true } });
   const { from, to } = monthRange(ym);
-  const [days, holidays] = await Promise.all([attendanceForMany([e], from, to), monthHolidays(ym)]);
-  return slipFrom(e, ym, days.get(e.id)!, holidays);
+  const [days, holidays, pen] = await Promise.all([
+    attendanceForMany([e], from, to),
+    monthHolidays(ym),
+    penaltyLopBy(ym, [e.id]),
+  ]);
+  return slipFrom(e, ym, days.get(e.id)!, holidays, pen.get(e.id) ?? 0);
 }
 
 /** Payroll preview for everyone, in a fixed number of queries. */
@@ -67,6 +87,13 @@ export async function payrollForMonth(ym: string) {
     orderBy: { code: 'asc' },
     include: { office: true },
   });
-  const [days, holidays] = await Promise.all([attendanceForMany(emps, from, to), monthHolidays(ym)]);
-  return emps.map((e) => slipFrom(e, ym, days.get(e.id)!, holidays));
+  const [days, holidays, pen] = await Promise.all([
+    attendanceForMany(emps, from, to),
+    monthHolidays(ym),
+    penaltyLopBy(
+      ym,
+      emps.map((e) => e.id),
+    ),
+  ]);
+  return emps.map((e) => slipFrom(e, ym, days.get(e.id)!, holidays, pen.get(e.id) ?? 0));
 }

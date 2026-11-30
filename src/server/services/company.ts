@@ -2,10 +2,16 @@ import 'server-only';
 import { db } from '../db';
 import { writeAudit } from './audit';
 import { rebuildAttendanceDay } from './attendance';
-import { getSetting, setSetting, type PunchSettings } from '../settings';
+import {
+  getSetting,
+  setSetting,
+  type PunchSettings,
+  type SitesSettings,
+  type TrackingSettings,
+} from '../settings';
 import { requirePermission, type CurrentUser } from '../rbac';
 import { NotFoundError, UserError } from '../errors';
-import { businessDate, fromDbDate, isHHMM, minutesOf, toDbDate, type ISODate } from '@/lib/dates';
+import { businessDate, fromDbDate, toDbDate, type ISODate } from '@/lib/dates';
 
 async function rebuildEveryoneOn(date: ISODate) {
   if (date > businessDate()) return;
@@ -77,58 +83,30 @@ export async function updateAnnouncement(
   });
 }
 
-export async function upsertOffice(
+export async function updatePunchSettings(
   user: CurrentUser,
-  input: {
-    id?: string;
-    code: string;
-    name: string;
-    lat: number;
-    lng: number;
-    radiusM: number;
-    faceEnabled: boolean;
-    geoEnabled: boolean;
-  },
+  v: { punch: PunchSettings; tracking: TrackingSettings; sites: SitesSettings; coordsDays: number },
 ) {
   requirePermission(user, 'settings.manage');
-  return db.$transaction(async (tx) => {
-    const { id, ...data } = input;
-    const clash = await tx.office.findUnique({ where: { code: data.code } });
-    if (clash && clash.id !== id) throw new UserError('Another office uses that code.');
-    const before = id ? await tx.office.findUnique({ where: { id } }) : null;
-    const o = id ? await tx.office.update({ where: { id }, data }) : await tx.office.create({ data });
-    await writeAudit(tx, user, id ? 'office.update' : 'office.create', 'Office', o.id, { before, after: o });
-    return o;
-  });
-}
-
-export async function updateShift(
-  user: CurrentUser,
-  input: { start: string; end: string; lateAfter: string; shortDayHours: number },
-) {
-  requirePermission(user, 'settings.manage');
-  if (![input.start, input.end, input.lateAfter].every(isHHMM)) throw new UserError('Times must be HH:mm.');
-  if (minutesOf(input.end) <= minutesOf(input.start))
-    throw new UserError('Shift end must be after its start.');
-  return db.$transaction(async (tx) => {
-    const before = await tx.shift.findFirst({ where: { isDefault: true } });
-    const s = before
-      ? await tx.shift.update({ where: { id: before.id }, data: input })
-      : await tx.shift.create({ data: { ...input, isDefault: true } });
-    await writeAudit(tx, user, 'shift.update', 'Shift', s.id, { before, after: s });
-    return s;
-  });
-}
-
-export async function updatePunchSettings(user: CurrentUser, value: PunchSettings, coordsDays: number) {
-  requirePermission(user, 'settings.manage');
-  const before = { punch: await getSetting('punch'), retention: await getSetting('retention') };
+  const before = {
+    punch: await getSetting('punch'),
+    tracking: await getSetting('tracking'),
+    sites: await getSetting('sites'),
+    retention: await getSetting('retention'),
+  };
   await db.$transaction(async (tx) => {
-    await setSetting('punch', value, tx);
-    await setSetting('retention', { coordsDays }, tx);
+    await setSetting('punch', v.punch, tx);
+    await setSetting('tracking', v.tracking, tx);
+    await setSetting('sites', v.sites, tx);
+    await setSetting('retention', { coordsDays: v.coordsDays }, tx);
     await writeAudit(tx, user, 'settings.punch', 'Setting', 'punch', {
       before,
-      after: { punch: value, retention: { coordsDays } },
+      after: {
+        punch: v.punch,
+        tracking: v.tracking,
+        sites: v.sites,
+        retention: { coordsDays: v.coordsDays },
+      },
     });
   });
 }
