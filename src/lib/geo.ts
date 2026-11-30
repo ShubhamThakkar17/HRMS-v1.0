@@ -17,6 +17,7 @@ export interface Reading {
   accuracyM: number;
 }
 
+/** Readings worse than this are rejected outright (field staff); site staff use the stricter fallback threshold. */
 export const MAX_ACCURACY_M = 150;
 
 /** Great-circle distance in metres (haversine formula). */
@@ -53,7 +54,7 @@ export function isValidReading(r: Reading): boolean {
   );
 }
 
-export type GeoRuleCode = 'ANY_OFFICE' | 'ASSIGNED_OFFICE' | 'OFFICES_AND_ZONES' | 'ZONES_ONLY' | 'ANYWHERE';
+export type GeoRuleCode = 'ANY_OFFICE' | 'ASSIGNED_SITES' | 'OFFICES_AND_ZONES' | 'ZONES_ONLY' | 'ANYWHERE';
 
 export interface ZoneGeo {
   id: string;
@@ -68,13 +69,16 @@ export interface GeoPolicy {
   rule: GeoRuleCode;
   /** Refuse the punch outside every allowed area instead of recording and flagging it. */
   strict: boolean;
-  assignedOfficeId: string | null;
+  /** Sites the person is assigned to (home site included). */
+  assignedSiteIds: string[];
+  /** Field mode: never blocked or flagged for being outside; location still recorded. */
+  fieldStaff?: boolean;
 }
 
 export const GEO_RULE_LABEL: Record<GeoRuleCode, string> = {
-  ANY_OFFICE: 'Any office',
-  ASSIGNED_OFFICE: 'Their own office only',
-  OFFICES_AND_ZONES: 'Any office or their own zones',
+  ASSIGNED_SITES: 'Their assigned sites',
+  ANY_OFFICE: 'Any work site',
+  OFFICES_AND_ZONES: 'Any site or their own zones',
   ZONES_ONLY: 'Their own zones only',
   ANYWHERE: 'Anywhere (no geofence)',
 };
@@ -86,8 +90,8 @@ export function allowedAreas(policy: GeoPolicy, offices: OfficeGeo[], zones: Zon
   const officeAreas = (list: OfficeGeo[]): Area[] => list.map((office) => ({ kind: 'office', office }));
   const zoneAreas: Area[] = zones.map((zone) => ({ kind: 'zone', zone }));
   switch (policy.rule) {
-    case 'ASSIGNED_OFFICE':
-      return officeAreas(offices.filter((o) => o.id === policy.assignedOfficeId));
+    case 'ASSIGNED_SITES':
+      return officeAreas(offices.filter((o) => policy.assignedSiteIds.includes(o.id)));
     case 'OFFICES_AND_ZONES':
       return [...officeAreas(offices), ...zoneAreas];
     case 'ZONES_ONLY':
@@ -122,7 +126,8 @@ export type GeoDecision =
 
 /**
  * Per-employee geofence rules:
- * - Readings with accuracy worse than 150 m are rejected.
+ * - Readings less accurate than `maxAccuracyM` are rejected (150 m by default; the punch screen offers the office code).
+ * - Field staff are treated as ANYWHERE: never refused or flagged.
  * - Inside an allowed office or zone: recorded with that office (or zone name) and distance.
  * - Outside every allowed area: refused when the policy is strict; otherwise office-based staff are
  *   recorded with flag OUTSIDE_GEOFENCE, and hybrid or remote staff are recorded as remote.
@@ -133,9 +138,12 @@ export function evaluateGeoPunch(
   offices: OfficeGeo[],
   zones: ZoneGeo[],
   r: Reading,
+  maxAccuracyM: number = MAX_ACCURACY_M,
 ): GeoDecision {
   if (!isValidReading(r)) return { ok: false, reason: 'INVALID' };
-  if (r.accuracyM > MAX_ACCURACY_M) return { ok: false, reason: 'INACCURATE' };
+  if (r.accuracyM > maxAccuracyM) return { ok: false, reason: 'INACCURATE' };
+  // Field staff can punch anywhere: match against every site and zone just to label the punch.
+  if (policy.fieldStaff) policy = { ...policy, rule: 'ANYWHERE', strict: false };
   const areas = allowedAreas(policy, offices, zones);
   if (!areas.length && policy.rule !== 'ANYWHERE') return { ok: false, reason: 'NO_AREAS' };
   let best: { area: Area; d: number } | null = null;

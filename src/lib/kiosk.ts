@@ -62,22 +62,31 @@ export function timeStep(atMs: number, stepS = KIOSK_STEP_S): number {
   return Math.floor(atMs / 1000 / stepS);
 }
 
-/** TOTP code for a base32 secret at an instant. */
-export function kioskCode(secretB32: string, atMs: number = Date.now()): string {
-  return hotp(base32Decode(secretB32), timeStep(atMs));
+/** TOTP code for a base32 secret at an instant. Step is configurable (60 s in the app; 30 s is the RFC default). */
+export function kioskCode(
+  secretB32: string,
+  atMs: number = Date.now(),
+  stepS: number = KIOSK_STEP_S,
+): string {
+  return hotp(base32Decode(secretB32), timeStep(atMs, stepS));
 }
 
 /** Seconds left in the current window. */
-export function secondsRemaining(atMs: number = Date.now()): number {
-  return KIOSK_STEP_S - (Math.floor(atMs / 1000) % KIOSK_STEP_S);
+export function secondsRemaining(atMs: number = Date.now(), stepS: number = KIOSK_STEP_S): number {
+  return stepS - (Math.floor(atMs / 1000) % stepS);
 }
 
 /** Accept the current window or the previous one only. */
-export function verifyKioskCode(secretB32: string, code: string, atMs: number = Date.now()): boolean {
+export function verifyKioskCode(
+  secretB32: string,
+  code: string,
+  atMs: number = Date.now(),
+  stepS: number = KIOSK_STEP_S,
+): boolean {
   if (!/^\d{6}$/.test(code)) return false;
   const given = Buffer.from(code);
-  for (const t of [atMs, atMs - KIOSK_STEP_S * 1000]) {
-    const expected = Buffer.from(kioskCode(secretB32, t));
+  for (const t of [atMs, atMs - stepS * 1000]) {
+    const expected = Buffer.from(kioskCode(secretB32, t, stepS));
     if (timingSafeEqual(given, expected)) return true;
   }
   return false;

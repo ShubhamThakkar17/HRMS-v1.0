@@ -31,6 +31,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     managerId: e.managerId,
     officeId: e.officeId,
     workMode: e.workMode,
+    fieldStaff: e.fieldStaff,
     roleNames: e.roles.map((r) => r.role.name),
     activeRole,
     permissions,

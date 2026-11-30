@@ -1,19 +1,66 @@
 import { describe, expect, it } from 'vitest';
-import { displayStatus, rebuildDay, type PunchLike } from '@/lib/attendance-rules';
+import { displayStatus, rebuildDay, type AttendancePolicy, type PunchLike } from '@/lib/attendance-rules';
 import { istInstant } from '@/lib/dates';
 
-const shift = { start: '09:30', end: '18:30', lateAfter: '09:40', shortDayHours: 4.5 };
+// Late after 09:40 (10 min grace), short day under 4.5 h.
+const policy: AttendancePolicy = {
+  start: '09:30',
+  end: '18:30',
+  graceMin: 10,
+  earlyGraceMin: 15,
+  fullDayHours: 8,
+  halfDayHours: 4.5,
+  weeklyOff: [0, 6],
+};
 const TUE = '2026-11-24';
 const SAT = '2026-11-28';
 const p = (time: string, direction: 'IN' | 'OUT', extra: Partial<PunchLike> = {}, date = TUE): PunchLike => ({
   at: istInstant(date, time),
   direction,
-  method: 'WEB',
+  method: 'FACE',
   officeId: 'ho',
   flag: null,
   ...extra,
 });
-const ctx = (over = {}) => ({ date: TUE, shift, isHoliday: false, onLeave: false, ...over });
+const ctx = (over = {}) => ({ date: TUE, policy, isHoliday: false, onLeave: false, ...over });
+
+describe('policy flags (late, early leaving, missing punch, shortfall)', () => {
+  it('flags late with minutes after the grace period', () => {
+    const r = rebuildDay([p('09:55', 'IN'), p('18:40', 'OUT')], ctx());
+    expect(r).toMatchObject({ late: true, lateMin: 25, earlyLeave: false, shortfall: false });
+    expect(rebuildDay([p('09:40', 'IN'), p('18:40', 'OUT')], ctx()).late).toBe(false);
+  });
+  it('flags early leaving before end minus grace', () => {
+    expect(rebuildDay([p('09:30', 'IN'), p('18:10', 'OUT')], ctx())).toMatchObject({
+      earlyLeave: true,
+      earlyMin: 20,
+    });
+    expect(rebuildDay([p('09:30', 'IN'), p('18:15', 'OUT')], ctx()).earlyLeave).toBe(false);
+  });
+  it('flags a work-hour shortage under the full-day hours', () => {
+    expect(rebuildDay([p('09:30', 'IN'), p('17:00', 'OUT')], ctx()).shortfall).toBe(true);
+    expect(rebuildDay([p('09:30', 'IN'), p('17:30', 'OUT')], ctx()).shortfall).toBe(false);
+  });
+  it('flags a missing check-out only once the day is closed', () => {
+    expect(rebuildDay([p('09:30', 'IN')], ctx()).missingPunch).toBe(false);
+    expect(rebuildDay([p('09:30', 'IN')], ctx({ closed: true })).missingPunch).toBe(true);
+  });
+  it('never flags weekly offs, holidays or leave', () => {
+    const r = rebuildDay([p('11:00', 'IN', {}, SAT), p('12:00', 'OUT', {}, SAT)], ctx({ date: SAT }));
+    expect(r).toMatchObject({ late: false, earlyLeave: false, shortfall: false });
+  });
+  it('uses the policy weekly offs (a plant working Saturdays)', () => {
+    const sixDay = { ...policy, weeklyOff: [0] };
+    expect(
+      rebuildDay([p('09:30', 'IN', {}, SAT), p('18:30', 'OUT', {}, SAT)], ctx({ date: SAT, policy: sixDay }))
+        .status,
+    ).toBe('PRESENT');
+  });
+  it('ignores punches a manager rejected', () => {
+    const r = rebuildDay([p('09:30', 'IN', { review: 'REJECTED' }), p('18:30', 'OUT')], ctx());
+    expect(r.status).toBe('ABSENT');
+  });
+});
 
 describe('rebuildDay status rules', () => {
   it('is Present when in by the late threshold with a full day', () => {

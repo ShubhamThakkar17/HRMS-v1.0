@@ -23,7 +23,7 @@ const policy = (over: Partial<GeoPolicy> = {}): GeoPolicy => ({
   workMode: 'OFFICE',
   rule: 'ANY_OFFICE',
   strict: false,
-  assignedOfficeId: 'ho',
+  assignedSiteIds: ['ho'],
   ...over,
 });
 const inside = { lat: 23.023, lng: 72.5718, accuracyM: 20 };
@@ -80,12 +80,39 @@ describe('default rule: any office', () => {
 });
 
 describe('per-employee rules', () => {
+  it('assigned sites: a plant the person is assigned to counts as inside', () => {
+    expect(
+      evaluateGeoPunch(
+        policy({ rule: 'ASSIGNED_SITES', assignedSiteIds: ['ho', 'vdr'] }),
+        [HO, VDR],
+        [],
+        atVdr,
+      ),
+    ).toMatchObject({ ok: true, officeId: 'vdr', insideGeofence: true });
+  });
+  it('field staff can punch anywhere, never blocked or flagged, still labelled with a nearby site', () => {
+    const strict = policy({ rule: 'ASSIGNED_SITES', strict: true, fieldStaff: true });
+    expect(evaluateGeoPunch(strict, [HO, VDR], [], farAway)).toMatchObject({
+      ok: true,
+      flag: null,
+      remote: true,
+    });
+    expect(evaluateGeoPunch(strict, [HO, VDR], [], atVdr)).toMatchObject({ ok: true, officeId: 'vdr' });
+  });
+  it('rejects a fix less accurate than the threshold (site staff: office code fallback)', () => {
+    const fuzzy = { ...inside, accuracyM: 80 };
+    expect(evaluateGeoPunch(policy(), [HO], [], fuzzy, 50)).toMatchObject({
+      ok: false,
+      reason: 'INACCURATE',
+    });
+    expect(evaluateGeoPunch(policy(), [HO], [], fuzzy)).toMatchObject({ ok: true });
+  });
   it('assigned office only: the other office counts as outside', () => {
-    expect(evaluateGeoPunch(policy({ rule: 'ASSIGNED_OFFICE' }), [HO, VDR], [], atVdr)).toMatchObject({
+    expect(evaluateGeoPunch(policy({ rule: 'ASSIGNED_SITES' }), [HO, VDR], [], atVdr)).toMatchObject({
       ok: true,
       flag: 'OUTSIDE_GEOFENCE',
     });
-    expect(evaluateGeoPunch(policy({ rule: 'ASSIGNED_OFFICE' }), [HO, VDR], [], inside)).toMatchObject({
+    expect(evaluateGeoPunch(policy({ rule: 'ASSIGNED_SITES' }), [HO, VDR], [], inside)).toMatchObject({
       ok: true,
       officeId: 'ho',
     });

@@ -1,14 +1,28 @@
-// Pure attendance rules (Phase 3): rebuild a day's status from its punches.
-import { hoursBetween, isWeekend, istTime, minutesOf, type ISODate } from './dates';
+// Pure attendance rules: rebuild a day's status from its punches under an attendance policy.
+import { hoursBetween, istTime, minutesOf, weekdayIndex, type ISODate } from './dates';
 
 export type DayStatusCode = 'PRESENT' | 'LATE' | 'SHORT' | 'ABSENT' | 'LEAVE' | 'HOLIDAY' | 'WEEKEND';
 
-export interface ShiftRules {
-  start: string;
+/** A shift policy group (see ShiftPolicy in the schema). */
+export interface AttendancePolicy {
+  start: string; // HH:mm IST
   end: string;
-  lateAfter: string; // HH:mm
-  shortDayHours: number;
+  graceMin: number; // late when in after start + grace
+  earlyGraceMin: number; // early leaving when out before end - grace
+  fullDayHours: number; // worked less = shortfall
+  halfDayHours: number; // worked less = short day
+  weeklyOff: number[]; // 0 = Sunday … 6 = Saturday
 }
+
+export const DEFAULT_POLICY: AttendancePolicy = {
+  start: '09:30',
+  end: '18:30',
+  graceMin: 15,
+  earlyGraceMin: 15,
+  fullDayHours: 8,
+  halfDayHours: 4.5,
+  weeklyOff: [0, 6],
+};
 
 export interface PunchLike {
   at: Date;
@@ -17,13 +31,17 @@ export interface PunchLike {
   officeId: string | null;
   zoneName?: string | null;
   flag: string | null;
+  /** Punches a manager rejected do not count. */
+  review?: string | null;
 }
 
 export interface DayContext {
   date: ISODate;
-  shift: ShiftRules;
+  policy: AttendancePolicy;
   isHoliday: boolean;
   onLeave: boolean;
+  /** The day is over (finalised): a check-in without a check-out is a missing punch. */
+  closed?: boolean;
 }
 
 export interface DayResult {
@@ -36,17 +54,37 @@ export interface DayResult {
   officeId: string | null;
   remote: boolean;
   flagged: boolean;
+  late: boolean;
+  lateMin: number | null;
+  earlyLeave: boolean;
+  earlyMin: number | null;
+  missingPunch: boolean;
+  shortfall: boolean;
+}
+
+export function isWeeklyOff(date: ISODate, policy: Pick<AttendancePolicy, 'weeklyOff'>): boolean {
+  return policy.weeklyOff.includes(weekdayIndex(date));
 }
 
 export function rebuildDay(punches: PunchLike[], ctx: DayContext): DayResult {
-  const sorted = [...punches].sort((a, b) => a.at.getTime() - b.at.getTime());
-  const firstInP = sorted.find((p) => p.direction === 'IN') ?? null;
-  const outs = firstInP ? sorted.filter((p) => p.direction === 'OUT' && p.at > firstInP.at) : [];
+  const p = ctx.policy;
+  const sorted = punches
+    .filter((x) => x.review !== 'REJECTED')
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+  const firstInP = sorted.find((x) => x.direction === 'IN') ?? null;
+  const outs = firstInP ? sorted.filter((x) => x.direction === 'OUT' && x.at > firstInP.at) : [];
   const lastOutP = outs.length ? outs[outs.length - 1]! : null;
   const firstIn = firstInP?.at ?? null;
   const lastOut = lastOutP?.at ?? null;
   const hours = firstIn && lastOut ? hoursBetween(firstIn, lastOut) : null;
-  const base = {
+  const inMin = firstIn ? minutesOf(istTime(firstIn)) : null;
+  const outMin = lastOut ? minutesOf(istTime(lastOut)) : null;
+  const startMin = minutesOf(p.start);
+  const endMin = minutesOf(p.end);
+  const workday = !isWeeklyOff(ctx.date, p) && !ctx.isHoliday && !ctx.onLeave;
+  const late = workday && inMin !== null && inMin > startMin + p.graceMin;
+  const earlyLeave = workday && outMin !== null && outMin < endMin - p.earlyGraceMin;
+  const base: Omit<DayResult, 'status'> = {
     firstIn,
     lastOut,
     hours,
@@ -59,15 +97,21 @@ export function rebuildDay(punches: PunchLike[], ctx: DayContext): DayResult {
       !firstInP.zoneName &&
       ['GEO', 'FACE'].includes(firstInP.method) &&
       !firstInP.flag,
-    flagged: sorted.some((p) => p.flag === 'OUTSIDE_GEOFENCE'),
+    flagged: sorted.some((x) => x.flag === 'OUTSIDE_GEOFENCE'),
+    late,
+    lateMin: late ? inMin! - startMin : null,
+    earlyLeave,
+    earlyMin: earlyLeave ? endMin - outMin! : null,
+    missingPunch: workday && !!firstIn && !lastOut && !!ctx.closed,
+    shortfall: workday && hours !== null && hours < p.fullDayHours,
   };
 
-  if (isWeekend(ctx.date)) return { ...base, status: 'WEEKEND' };
+  if (isWeeklyOff(ctx.date, p)) return { ...base, status: 'WEEKEND' };
   if (ctx.isHoliday) return { ...base, status: 'HOLIDAY' };
   if (ctx.onLeave) return { ...base, status: 'LEAVE' };
   if (!firstIn) return { ...base, status: 'ABSENT' };
-  if (hours !== null && hours < ctx.shift.shortDayHours) return { ...base, status: 'SHORT' };
-  if (minutesOf(istTime(firstIn)) > minutesOf(ctx.shift.lateAfter)) return { ...base, status: 'LATE' };
+  if (hours !== null && hours < p.halfDayHours) return { ...base, status: 'SHORT' };
+  if (late) return { ...base, status: 'LATE' };
   return { ...base, status: 'PRESENT' };
 }
 
@@ -90,9 +134,9 @@ export const STATUS_LABEL: Record<DayStatusCode | 'PENDING' | 'UPCOMING' | 'NOT_
 };
 
 export const METHOD_LABEL: Record<string, string> = {
-  WEB: 'Web',
+  WEB: 'Web (retired)',
   GEO: 'Location',
-  FACE: 'Face',
+  FACE: 'Smart Punch',
   KIOSK: 'Office code',
   HR: 'HR correction',
   REGULARISED: 'Approved correction',
@@ -109,11 +153,12 @@ export function displayStatus(input: {
   stored: DayStatusCode | null;
   isHoliday: boolean;
   onLeave: boolean;
+  weeklyOff?: number[];
 }): DisplayCode {
   const { date, today } = input;
   if (date < input.joinedOn) return 'NOT_JOINED';
   if (input.stored && input.stored !== 'ABSENT') return input.stored;
-  if (isWeekend(date)) return 'WEEKEND';
+  if ((input.weeklyOff ?? DEFAULT_POLICY.weeklyOff).includes(weekdayIndex(date))) return 'WEEKEND';
   if (input.isHoliday) return 'HOLIDAY';
   if (input.onLeave) return 'LEAVE';
   if (date > today) return 'UPCOMING';

@@ -8,6 +8,10 @@ export const db = createPrismaClient();
 const TABLES = [
   'AuditLog',
   'RateEvent',
+  'LocationPing',
+  'AttendancePenalty',
+  'PenaltyRule',
+  'EmployeeSite',
   'VerificationCode',
   'Punch',
   'AttendanceDay',
@@ -24,7 +28,7 @@ const TABLES = [
   'Role',
   'Holiday',
   'Office',
-  'Shift',
+  'ShiftPolicy',
   'LeaveType',
   'Setting',
 ];
@@ -47,8 +51,9 @@ export async function seedCompany() {
   const office = await db.office.create({
     data: { code: 'HO', name: 'Head office', lat: 23.0225, lng: 72.5714, radiusM: 200 },
   });
-  await db.shift.create({
-    data: { start: '09:30', end: '18:30', lateAfter: '09:40', shortDayHours: 4.5, isDefault: true },
+  // Late after 09:40, short day under 4.5 h (same as the v2 tests).
+  const policy = await db.shiftPolicy.create({
+    data: { name: 'General shift', start: '09:30', end: '18:30', graceMin: 10, isDefault: true },
   });
   await db.leaveType.createMany({
     data: [
@@ -85,7 +90,7 @@ export async function seedCompany() {
   const M = await mk('M01', 'Manager', ['Manager'], D.id);
   const A = await mk('A01', 'Asha', [], M.id);
   const B = await mk('B01', 'Bharat', [], M.id, 'HYBRID');
-  return { roles, office, D, S, H, F, M, A, B };
+  return { roles, office, policy, D, S, H, F, M, A, B };
 }
 
 export async function asUser(employeeId: string, activeRole?: string): Promise<CurrentUser> {
@@ -104,6 +109,7 @@ export async function asUser(employeeId: string, activeRole?: string): Promise<C
     managerId: e.managerId,
     officeId: e.officeId,
     workMode: e.workMode,
+    fieldStaff: e.fieldStaff,
     roleNames: e.roles.map((x) => x.role.name),
     activeRole: r,
     permissions,

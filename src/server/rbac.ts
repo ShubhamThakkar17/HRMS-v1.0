@@ -22,6 +22,8 @@ export interface CurrentUser {
   managerId: string | null;
   officeId: string | null;
   workMode: 'OFFICE' | 'HYBRID' | 'REMOTE';
+  /** Field staff: punch anywhere, live location while punched in (after consent). */
+  fieldStaff?: boolean;
   roleNames: string[];
   activeRole: string;
   permissions: Set<Permission>;

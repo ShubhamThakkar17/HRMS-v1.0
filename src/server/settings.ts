@@ -1,18 +1,36 @@
 import 'server-only';
 import { z } from 'zod';
+import { DEFAULT_POLICY, type AttendancePolicy } from '@/lib/attendance-rules';
 import { db, type Tx } from './db';
-import { DEFAULT_FACE_THRESHOLD } from '@/lib/face';
+import { DEFAULT_MIN_SIMILARITY } from '@/lib/face';
 
+export const CHALLENGES = ['BLINK', 'TURN', 'SMILE'] as const;
 export const PunchSettings = z.object({
-  web: z.boolean(),
-  geo: z.boolean(),
+  /** Smart Punch (face + GPS) on. */
   face: z.boolean(),
+  /** Office code / QR fallback on. */
   kiosk: z.boolean(),
-  faceThreshold: z.number().min(0.2).max(0.8),
+  /** Human similarity needed for a face match (0..1). */
+  faceMinSimilarity: z.number().min(0.3).max(0.95),
+  /** GPS worse than this sends site staff to the office code instead. */
+  fallbackAccuracyM: z.number().int().min(10).max(150),
+  /** Office code rotation. */
+  kioskStepS: z.number().int().min(30).max(300),
+  /** Liveness challenges to pick from at random, and the time allowed. */
+  challenges: z.array(z.enum(CHALLENGES)).min(1),
+  challengeTimeoutS: z.number().int().min(3).max(20),
 });
 export type PunchSettings = z.infer<typeof PunchSettings>;
 
 export const RetentionSettings = z.object({ coordsDays: z.number().int().min(7).max(3650) });
+export const TrackingSettings = z.object({
+  intervalMin: z.number().int().min(1).max(60),
+  retentionDays: z.number().int().min(7).max(365),
+  stopMinutes: z.number().int().min(5).max(120),
+});
+export type TrackingSettings = z.infer<typeof TrackingSettings>;
+export const SitesSettings = z.object({ defaultRadiusM: z.number().int().min(25).max(5000) });
+export type SitesSettings = z.infer<typeof SitesSettings>;
 export const CompanySettings = z.object({ name: z.string().min(1) });
 export const SheetsSettings = z.object({
   sheetId: z.string().default(''),
@@ -24,13 +42,25 @@ export const SheetsSettings = z.object({
 });
 
 const DEFAULTS = {
-  punch: { web: true, geo: true, face: true, kiosk: true, faceThreshold: DEFAULT_FACE_THRESHOLD },
+  punch: {
+    face: true,
+    kiosk: true,
+    faceMinSimilarity: DEFAULT_MIN_SIMILARITY,
+    fallbackAccuracyM: 50,
+    kioskStepS: 60,
+    challenges: [...CHALLENGES],
+    challengeTimeoutS: 5,
+  },
+  tracking: { intervalMin: 10, retentionDays: 90, stopMinutes: 15 },
+  sites: { defaultRadiusM: 100 },
   retention: { coordsDays: 90 },
   company: { name: 'Silver Touch' },
   sheets: { sheetId: process.env.GOOGLE_SHEET_ID ?? '', lastSyncAt: '', lastSyncBy: '', lastResults: [] },
 };
 const SCHEMAS = {
   punch: PunchSettings,
+  tracking: TrackingSettings,
+  sites: SitesSettings,
   retention: RetentionSettings,
   company: CompanySettings,
   sheets: SheetsSettings,
@@ -49,17 +79,13 @@ export async function setSetting<K extends Key>(key: K, value: Value<K>, tx: Tx 
   await tx.setting.upsert({ where: { key }, create: { key, value: v }, update: { value: v } });
 }
 
-export async function getShift(tx: Tx = db) {
-  const s = await tx.shift.findFirst({ where: { isDefault: true } });
-  return (
-    s ?? {
-      id: '',
-      name: 'General',
-      start: '09:30',
-      end: '18:30',
-      lateAfter: '09:40',
-      shortDayHours: 4.5,
-      isDefault: true,
-    }
-  );
+/** The attendance policy for an employee: their own group, else the default group, else built-in defaults. */
+export async function policyFor(
+  tx: Tx,
+  shiftPolicyId: string | null,
+): Promise<AttendancePolicy & { id: string | null; name: string }> {
+  const p =
+    (shiftPolicyId ? await tx.shiftPolicy.findUnique({ where: { id: shiftPolicyId } }) : null) ??
+    (await tx.shiftPolicy.findFirst({ where: { isDefault: true } }));
+  return p ?? { id: null, name: 'Default', ...DEFAULT_POLICY };
 }

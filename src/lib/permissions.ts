@@ -21,6 +21,13 @@ export const PERMISSIONS = [
   { key: 'sheets.sync', group: 'Admin', label: 'Sync data to Google Sheets' },
   { key: 'settings.manage', group: 'Admin', label: 'Manage offices, shifts, punch rules and kiosk' },
   { key: 'roles.manage', group: 'Admin', label: 'Edit roles and permissions' },
+  { key: 'sites.manage', group: 'Attendance', label: 'Manage work sites and geofences' },
+  {
+    key: 'tracking.view',
+    group: 'Attendance',
+    label: 'See field staff live location (team, or everyone with “View everyone’s attendance”)',
+  },
+  { key: 'attendance.policy', group: 'Attendance', label: 'Edit attendance policies and penalties' },
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number]['key'];
@@ -53,6 +60,7 @@ export const DEFAULT_ROLES: Record<string, Permission[]> = {
     'dash.exec',
     'reports.view',
     'audit.view',
+    'tracking.view',
   ],
   'HR Admin': [
     'team.view',
@@ -70,6 +78,9 @@ export const DEFAULT_ROLES: Record<string, Permission[]> = {
     'reports.view',
     'audit.view',
     'sheets.sync',
+    'sites.manage',
+    'tracking.view',
+    'attendance.policy',
   ],
   'HR Executive': [
     'emp.view',
@@ -79,9 +90,10 @@ export const DEFAULT_ROLES: Record<string, Permission[]> = {
     'leave.all',
     'holidays.manage',
     'announce.post',
+    'tracking.view',
   ],
   Finance: ['expense.pay', 'payroll.view', 'reports.view', 'emp.view'],
-  Manager: ['team.view', 'approve.team'],
+  Manager: ['team.view', 'approve.team', 'tracking.view'],
   Employee: [],
 };
 
@@ -141,6 +153,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     items: [
       { href: '/team', label: 'Team overview', perm: 'team.view' },
       { href: '/team/attendance', label: 'Team attendance', perm: 'team.view' },
+      { href: '/team/live', label: 'Live map', perm: 'tracking.view' },
     ],
   },
   {
@@ -148,6 +161,8 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     items: [
       { href: '/hr/employees', label: 'Employee records', perm: 'emp.view' },
       { href: '/hr/attendance', label: 'Attendance', perm: 'att.all' },
+      { href: '/hr/attendance/summary', label: 'Monthly summary', perm: 'att.all' },
+      { href: '/hr/policies', label: 'Attendance policies', perm: 'attendance.policy' },
       { href: '/hr/leave', label: 'Leave', perm: 'leave.all' },
     ],
   },
@@ -169,6 +184,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     group: 'Admin',
     items: [
       { href: '/admin/roles', label: 'Roles and permissions', perm: 'roles.manage' },
+      { href: '/admin/sites', label: 'Work sites', perm: 'sites.manage' },
       { href: '/admin/settings', label: 'Settings', perm: 'settings.manage' },
       { href: '/admin/kiosk', label: 'Office kiosk', perm: 'settings.manage' },
       { href: '/admin/import', label: 'Import employees', perm: 'emp.edit' },

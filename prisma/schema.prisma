@@ -2,10 +2,10 @@
 // Money is integer paise.
 
 generator client {
-  provider        = "prisma-client-js"
+  provider   = "prisma-client-js"
   // No native query engine: queries are compiled in TypeScript and sent through node-postgres.
   // Smaller serverless functions and faster cold starts.
-  engineType      = "client"
+  engineType = "client"
 }
 
 datasource db {
@@ -43,10 +43,33 @@ enum PunchFlag {
   OUTSIDE_GEOFENCE
 }
 
+/// Manager review of a punch that needs a second look (outside a site, spoofing signal, face fallback).
+enum PunchReview {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum SiteKind {
+  HEAD_OFFICE
+  BRANCH
+  PLANT
+  CLIENT
+}
+
+enum PenaltyTrigger {
+  LATE
+  EARLY_LEAVE
+  MISSING_PUNCH
+  SHORTFALL
+  ABSENT
+}
+
 /// Where an employee may punch with GPS or face (per-employee geofencing).
 enum GeoRule {
-  ANY_OFFICE // inside any office geofence (default)
-  ASSIGNED_OFFICE // only their own office
+  ANY_OFFICE // inside any work site's geofence
+  ASSIGNED_SITES // only the work sites they are assigned to (default)
   OFFICES_AND_ZONES // any office or one of their custom zones
   ZONES_ONLY // only their custom zones (client sites, home, field area)
   ANYWHERE // no geofence; location is still recorded
@@ -79,46 +102,54 @@ enum ExpenseStatus {
 enum ConsentKind {
   FACE
   LOCATION
+  TRACKING
 }
 
 model Employee {
-  id        String         @id @default(cuid())
-  code      String         @unique
-  name      String
-  email     String         @unique
-  phone     String?
-  dept      String
-  title     String
-  managerId String?
-  manager   Employee?      @relation("Reports", fields: [managerId], references: [id])
-  reports   Employee[]     @relation("Reports")
-  joinedOn  DateTime       @db.Date
-  status    EmployeeStatus @default(ACTIVE)
-  workMode  WorkMode       @default(OFFICE)
-  officeId  String?
-  office    Office?        @relation(fields: [officeId], references: [id])
-  ctcPaise  BigInt         @default(0)
-  geoRule   GeoRule        @default(ANY_OFFICE)
-  geoStrict Boolean        @default(false) // true: refuse punches outside allowed zones instead of flagging
-  createdAt DateTime       @default(now()) @db.Timestamptz
-  updatedAt DateTime       @updatedAt @db.Timestamptz
+  id            String         @id @default(cuid())
+  code          String         @unique
+  name          String
+  email         String         @unique
+  phone         String?
+  dept          String
+  title         String
+  managerId     String?
+  manager       Employee?      @relation("Reports", fields: [managerId], references: [id])
+  reports       Employee[]     @relation("Reports")
+  joinedOn      DateTime       @db.Date
+  status        EmployeeStatus @default(ACTIVE)
+  workMode      WorkMode       @default(OFFICE)
+  officeId      String?
+  office        Office?        @relation(fields: [officeId], references: [id])
+  ctcPaise      BigInt         @default(0)
+  geoRule       GeoRule        @default(ASSIGNED_SITES)
+  geoStrict     Boolean        @default(false) // true: refuse punches outside allowed sites instead of flagging
+  fieldStaff    Boolean        @default(false) // field mode: punch anywhere, live location shared while on duty
+  shiftPolicyId String?
+  shiftPolicy   ShiftPolicy?   @relation(fields: [shiftPolicyId], references: [id])
+  createdAt     DateTime       @default(now()) @db.Timestamptz
+  updatedAt     DateTime       @updatedAt @db.Timestamptz
 
   roles          EmployeeRole[]
   punches        Punch[]
   days           AttendanceDay[]
   leaveBalances  LeaveBalance[]
-  leaveRequests  LeaveRequest[]   @relation("LeaveRequester")
-  leaveDecisions LeaveRequest[]   @relation("LeaveApprover")
-  regs           Regularisation[] @relation("RegRequester")
-  regDecisions   Regularisation[] @relation("RegApprover")
-  expenses       ExpenseClaim[]   @relation("ExpenseClaimant")
-  expApprovals   ExpenseClaim[]   @relation("ExpenseApprover")
-  expPayments    ExpenseClaim[]   @relation("ExpensePayer")
+  leaveRequests  LeaveRequest[]      @relation("LeaveRequester")
+  leaveDecisions LeaveRequest[]      @relation("LeaveApprover")
+  regs           Regularisation[]    @relation("RegRequester")
+  regDecisions   Regularisation[]    @relation("RegApprover")
+  expenses       ExpenseClaim[]      @relation("ExpenseClaimant")
+  expApprovals   ExpenseClaim[]      @relation("ExpenseApprover")
+  expPayments    ExpenseClaim[]      @relation("ExpensePayer")
   announcements  Announcement[]
   faceTemplate   FaceTemplate?
   consents       ConsentRecord[]
   auditLogs      AuditLog[]
   zones          GeoZone[]
+  sites          EmployeeSite[]
+  pings          LocationPing[]
+  penalties      AttendancePenalty[]
+  punchReviews   Punch[]             @relation("PunchReviewer")
 
   @@index([managerId])
   @@index([dept])
@@ -142,29 +173,102 @@ model EmployeeRole {
   @@id([employeeId, roleId])
 }
 
+/// A work site: head office, branch or solar/BESS plant. Geofence = centre + radius.
 model Office {
-  id          String        @id @default(cuid())
-  code        String        @unique
+  id          String         @id @default(cuid())
+  code        String         @unique
   name        String
+  kind        SiteKind       @default(HEAD_OFFICE)
+  address     String?
   lat         Float
   lng         Float
-  radiusM     Int           @default(200)
-  faceEnabled Boolean       @default(true)
-  geoEnabled  Boolean       @default(true)
+  radiusM     Int            @default(100)
+  active      Boolean        @default(true)
+  faceEnabled Boolean        @default(true)
+  geoEnabled  Boolean        @default(true)
   employees   Employee[]
+  assigned    EmployeeSite[]
   holidays    Holiday[]
   kiosks      KioskDevice[]
   punches     Punch[]
 }
 
-model Shift {
-  id            String  @id @default(cuid())
-  name          String  @default("General")
-  start         String  @default("09:30") // HH:mm IST
-  end           String  @default("18:30")
-  lateAfter     String  @default("09:40")
-  shortDayHours Float   @default(4.5)
-  isDefault     Boolean @default(true)
+/// Which work sites an employee may punch at (in addition to their home site).
+model EmployeeSite {
+  employeeId String
+  officeId   String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  office     Office   @relation(fields: [officeId], references: [id], onDelete: Cascade)
+
+  @@id([employeeId, officeId])
+}
+
+/// Attendance policy group: shift timings, grace and thresholds. Employees without one use the default.
+model ShiftPolicy {
+  id            String        @id @default(cuid())
+  name          String        @unique
+  start         String        @default("09:30") // HH:mm IST
+  end           String        @default("18:30")
+  graceMin      Int           @default(15) // late after start + grace
+  earlyGraceMin Int           @default(15) // early leaving before end - grace
+  fullDayHours  Float         @default(8) // fewer worked hours = shortfall
+  halfDayHours  Float         @default(4.5) // fewer = short day
+  weeklyOff     Int[]         @default([0, 6]) // 0 = Sunday … 6 = Saturday
+  isDefault     Boolean       @default(false)
+  employees     Employee[]
+  rules         PenaltyRule[]
+}
+
+/// e.g. every 3 late arrivals in a month → deduct 0.5 day from casual leave, else loss of pay.
+model PenaltyRule {
+  id            String              @id @default(cuid())
+  policyId      String
+  policy        ShiftPolicy         @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  trigger       PenaltyTrigger
+  threshold     Int                 @default(3)
+  deductDays    Float               @default(0.5)
+  leaveTypeCode String? // null = loss of pay
+  active        Boolean             @default(true)
+  penalties     AttendancePenalty[]
+}
+
+/// A penalty computed for one person, rule and month (recomputed idempotently).
+model AttendancePenalty {
+  id            String      @id @default(cuid())
+  employeeId    String
+  employee      Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  ruleId        String
+  rule          PenaltyRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  month         String // YYYY-MM
+  occurrences   Int
+  days          Float // total days deducted
+  fromLeaveDays Float       @default(0) // taken from the rule's leave type
+  lopDays       Float       @default(0) // loss of pay when leave ran out (or no leave type)
+  leaveTypeCode String?
+  computedAt    DateTime    @default(now()) @db.Timestamptz
+
+  @@unique([employeeId, ruleId, month])
+  @@index([month])
+}
+
+/// Live location of a field employee, only while punched in (foreground web app).
+model LocationPing {
+  id           String   @id @default(cuid())
+  employeeId   String
+  employee     Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  at           DateTime @db.Timestamptz
+  businessDate DateTime @db.Date
+  lat          Float
+  lng          Float
+  accuracyM    Int
+  speedMps     Float?
+  battery      Int? // percent, Android Chrome only
+  charging     Boolean?
+  spoofSignals String[] @default([])
+  createdAt    DateTime @default(now()) @db.Timestamptz
+
+  @@index([employeeId, at])
+  @@index([businessDate])
 }
 
 model Punch {
@@ -183,7 +287,15 @@ model Punch {
   office       Office?        @relation(fields: [officeId], references: [id])
   faceScore    Float?
   zoneName     String? // custom zone the punch fell inside, if any
+  inside       Boolean? // inside an allowed site or zone (null for methods without location)
   flag         PunchFlag?
+  spoofSignals String[]       @default([]) // ZERO_ACCURACY, IMPOSSIBLE_JUMP, IDENTICAL_COORDS
+  review       PunchReview    @default(NONE)
+  reviewReason String? // OUTSIDE_GEOFENCE, SPOOF_SIGNAL, FACE_FAILED
+  reviewerId   String?
+  reviewer     Employee?      @relation("PunchReviewer", fields: [reviewerId], references: [id])
+  reviewedAt   DateTime?      @db.Timestamptz
+  reviewNote   String?
   deviceInfo   String?
   createdAt    DateTime       @default(now()) @db.Timestamptz
 
@@ -204,6 +316,12 @@ model AttendanceDay {
   officeId     String?
   remote       Boolean      @default(false)
   flagged      Boolean      @default(false)
+  late         Boolean      @default(false)
+  lateMin      Int?
+  earlyLeave   Boolean      @default(false)
+  earlyMin     Int?
+  missingPunch Boolean      @default(false)
+  shortfall    Boolean      @default(false)
   finalised    Boolean      @default(false)
   updatedAt    DateTime     @updatedAt @db.Timestamptz
 

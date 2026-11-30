@@ -23,7 +23,7 @@ describe('getPermissions', () => {
   });
   it('gives Super Admin every permission whatever is stored', () => {
     expect(permissionsForRole('Super Admin', []).size).toBe(ALL_PERMISSIONS.length);
-    expect(ALL_PERMISSIONS).toHaveLength(20);
+    expect(ALL_PERMISSIONS).toHaveLength(23);
   });
   it('drops unknown permission strings', () => {
     expect([...permissionsForRole('Custom', ['emp.view', 'nonsense'])]).toEqual(['emp.view']);
