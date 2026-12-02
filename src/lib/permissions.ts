@@ -1,4 +1,4 @@
-// The 20 permission keys and 7 default roles from the prototype. Shared by client and server.
+// Permission keys and the default roles. Shared by client and server.
 
 export const PERMISSIONS = [
   { key: 'team.view', group: 'Team', label: 'See own team and its attendance' },
@@ -28,6 +28,9 @@ export const PERMISSIONS = [
     label: 'See field staff live location (team, or everyone with “View everyone’s attendance”)',
   },
   { key: 'attendance.policy', group: 'Attendance', label: 'Edit attendance policies and penalties' },
+  { key: 'expense.approve2', group: 'Finance', label: 'Second approval for large claims and trips' },
+  { key: 'expense.policy', group: 'Finance', label: 'Edit expense categories, limits and approval rules' },
+  { key: 'assets.manage', group: 'People', label: 'Manage assets, ID cards and asset requests' },
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number]['key'];
@@ -61,6 +64,7 @@ export const DEFAULT_ROLES: Record<string, Permission[]> = {
     'reports.view',
     'audit.view',
     'tracking.view',
+    'expense.approve2',
   ],
   'HR Admin': [
     'team.view',
@@ -81,6 +85,8 @@ export const DEFAULT_ROLES: Record<string, Permission[]> = {
     'sites.manage',
     'tracking.view',
     'attendance.policy',
+    'expense.policy',
+    'assets.manage',
   ],
   'HR Executive': [
     'emp.view',
@@ -92,7 +98,7 @@ export const DEFAULT_ROLES: Record<string, Permission[]> = {
     'announce.post',
     'tracking.view',
   ],
-  Finance: ['expense.pay', 'payroll.view', 'reports.view', 'emp.view'],
+  Finance: ['expense.pay', 'payroll.view', 'reports.view', 'emp.view', 'expense.approve2', 'expense.policy'],
   Manager: ['team.view', 'approve.team', 'tracking.view'],
   Employee: [],
 };
@@ -135,6 +141,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
       { href: '/my/attendance', label: 'My attendance' },
       { href: '/my/leave', label: 'My leave' },
       { href: '/my/expenses', label: 'My expenses' },
+      { href: '/my/assets', label: 'My assets' },
       { href: '/my/payslip', label: 'My payslip' },
       { href: '/profile', label: 'My profile' },
     ],
@@ -166,12 +173,15 @@ export const NAV: { group: string; items: NavItem[] }[] = [
       { href: '/hr/attendance/summary', label: 'Monthly summary', perm: 'att.all' },
       { href: '/hr/policies', label: 'Attendance policies', perm: 'attendance.policy' },
       { href: '/hr/leave', label: 'Leave', perm: 'leave.all' },
+      { href: '/hr/assets', label: 'Assets', perm: 'assets.manage' },
+      { href: '/hr/id-cards', label: 'ID cards', perm: 'assets.manage' },
     ],
   },
   {
     group: 'Finance',
     items: [
       { href: '/finance/expenses', label: 'Expense claims', perm: 'expense.pay' },
+      { href: '/finance/expense-policy', label: 'Expense policy', perm: 'expense.policy' },
       { href: '/finance/payroll', label: 'Payroll preview', perm: 'payroll.view' },
     ],
   },
@@ -197,7 +207,13 @@ export const NAV: { group: string; items: NavItem[] }[] = [
 ];
 
 export function canSeeApprovals(perms: Set<Permission>): boolean {
-  return perms.has('approve.team') || perms.has('leave.approve_all') || perms.has('expense.pay');
+  return (
+    perms.has('approve.team') ||
+    perms.has('leave.approve_all') ||
+    perms.has('expense.pay') ||
+    perms.has('expense.approve2') ||
+    perms.has('assets.manage')
+  );
 }
 
 export function navFor(perms: Set<Permission>): { group: string; items: NavItem[] }[] {

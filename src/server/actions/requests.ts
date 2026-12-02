@@ -2,13 +2,19 @@
 import { z } from 'zod';
 import { requireUserOrThrow } from '../current-user';
 import { act, formObject, type ActionState } from '../action';
-import { UserError } from '../errors';
 import { applyLeave, cancelLeave, decideLeave } from '../services/leave';
 import { applyRegularisation, cancelRegularisation, decideRegularisation } from '../services/regularisation';
-import { decideExpense, reimburseExpense, submitExpense } from '../services/expenses';
+import {
+  decideExpense,
+  decideTrip,
+  reimburseExpense,
+  reimburseTrip,
+  submitExpense,
+} from '../services/expenses';
+import { decideAssetRequest } from '../services/assets';
+import { expenseInput } from '../expense-form';
 import { decidePunch } from '../services/attendance';
 import { isHHMM, isISODate } from '@/lib/dates';
-import { parseRupeesToPaise } from '@/lib/money';
 
 const date = z.string().refine(isISODate, 'Enter a valid date.');
 const time = z.string().refine(isHHMM, 'Enter a time as HH:mm.');
@@ -62,25 +68,8 @@ export async function cancelRegAction(_: ActionState, fd: FormData) {
 export async function submitExpenseAction(_: ActionState, fd: FormData) {
   return act(async () => {
     const user = await requireUserOrThrow();
-    const v = z
-      .object({
-        date,
-        category: z.string().min(1, 'Choose a category.'),
-        amount: z.string(),
-        note: z.string().trim().min(3, 'Describe the expense.').max(500),
-      })
-      .parse(formObject(fd));
-    const paise = parseRupeesToPaise(v.amount);
-    if (paise === null) throw new UserError('Enter the amount in rupees, for example 1850 or 1850.50.');
-    const receipt = fd.get('receipt');
-    const c = await submitExpense(user, {
-      date: v.date,
-      category: v.category,
-      amountPaise: paise,
-      note: v.note,
-      receipt: receipt instanceof File && receipt.size > 0 ? receipt : null,
-    });
-    return `Claim ${c.code} sent for approval.`;
+    const c = await submitExpense(user, expenseInput(fd));
+    return `Claim ${c.code} sent for approval${c.needsSecond ? ' (it will also need a second approval)' : ''}.`;
   });
 }
 
@@ -90,7 +79,7 @@ export async function decideAction(_: ActionState, fd: FormData) {
     const user = await requireUserOrThrow();
     const v = z
       .object({
-        kind: z.enum(['leave', 'reg', 'expense', 'punch']),
+        kind: z.enum(['leave', 'reg', 'expense', 'punch', 'trip', 'asset']),
         id: z.string().min(1),
         decision: z.enum(['approve', 'reject']),
         comment: z.string().max(500).optional().default(''),
@@ -100,6 +89,8 @@ export async function decideAction(_: ActionState, fd: FormData) {
     if (v.kind === 'leave') await decideLeave(user, v.id, approve, v.comment);
     else if (v.kind === 'reg') await decideRegularisation(user, v.id, approve, v.comment);
     else if (v.kind === 'punch') await decidePunch(user, v.id, approve, v.comment);
+    else if (v.kind === 'trip') await decideTrip(user, v.id, approve, v.comment);
+    else if (v.kind === 'asset') await decideAssetRequest(user, v.id, approve, v.comment);
     else await decideExpense(user, v.id, approve, v.comment);
     return approve ? 'Approved.' : 'Rejected.';
   });
@@ -107,7 +98,10 @@ export async function decideAction(_: ActionState, fd: FormData) {
 
 export async function reimburseAction(_: ActionState, fd: FormData) {
   return act(async () => {
-    await reimburseExpense(await requireUserOrThrow(), z.string().parse(fd.get('id')));
+    const user = await requireUserOrThrow();
+    const id = z.string().parse(fd.get('id'));
+    if (fd.get('kind') === 'trip') await reimburseTrip(user, id);
+    else await reimburseExpense(user, id);
     return 'Marked as reimbursed.';
   });
 }

@@ -7,6 +7,7 @@ import { fmtDate, fmtDateTime, fromDbDate } from '@/lib/dates';
 import { Card, Facts, PageHead, Stack, Two } from '@/components/ui';
 import { FaceEnrol } from '@/components/face/face-enrol';
 import { ActionForm, Submit } from '@/components/forms';
+import { CardDetailsForm } from '@/components/card-details-form';
 import { trackingConsentAction } from '@/server/actions/profile';
 
 export const metadata = { title: 'My profile' };
@@ -80,6 +81,14 @@ export default async function Profile() {
           </div>
         </Card>
       ) : null}
+      <Card title="ID card" sub="Your photo and details printed on your company ID card">
+        <CardDetailsForm
+          employeeId={e.id}
+          photoVersion={e.photoKey ? e.photoKey.slice(-12, -4) : null}
+          bloodGroup={e.bloodGroup}
+          emergencyPhone={e.emergencyPhone}
+        />
+      </Card>
       <Card title="Your data">
         <div className="flex flex-wrap items-center gap-3">
           <p className="max-w-[70ch] text-muted">

@@ -16,6 +16,7 @@ import { ActionButton, ActionForm, Submit } from '@/components/forms';
 import { AuditDetail } from '@/components/audit-detail';
 import { GeofenceEditor } from '@/components/geofence-editor';
 import { TempPassword } from '@/components/temp-password';
+import { CardDetailsForm } from '@/components/card-details-form';
 import { MapPinned } from 'lucide-react';
 import { Card, Facts, PageHead, Stack, StatusPill, Table, Two } from '@/components/ui';
 
@@ -212,6 +213,16 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
               />
             ) : null}
           </div>
+          {canEdit && e.status === 'ACTIVE' ? (
+            <div className="mt-3 border-t border-line pt-3">
+              <CardDetailsForm
+                employeeId={e.id}
+                photoVersion={e.photoKey ? e.photoKey.slice(-12, -4) : null}
+                bloodGroup={e.bloodGroup}
+                emergencyPhone={e.emergencyPhone}
+              />
+            </div>
+          ) : null}
           {canEdit && e.status === 'ACTIVE' ? (
             <div className="mt-3 border-t border-line pt-3">
               <TempPassword employeeId={e.id} name={e.name} hasPassword={!!e.passwordHash} />

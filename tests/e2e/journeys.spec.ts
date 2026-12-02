@@ -199,7 +199,7 @@ test('expense claim with receipt: submit, approve, reimburse, export', async ({ 
   );
   await login(page, 'sneha');
   await page.goto('/my/expenses');
-  await page.getByLabel('Category').selectOption('Travel');
+  await page.getByLabel('Category').selectOption('TRAVEL');
   await page.getByLabel('Amount (₹)').fill('1234.50');
   await page
     .getByLabel('Receipt (image or PDF, up to 10 MB)')
@@ -381,4 +381,114 @@ test('leave can be applied for a past day, and the manager sees it is backdated'
   await expect(
     page.locator('article', { hasText: 'Fever, forgot to apply' }).getByText('Backdated'),
   ).toBeVisible();
+});
+
+test('a trip groups several expenses; the manager approves it once and Finance reimburses it', async ({
+  page,
+}) => {
+  await login(page, 'ananya');
+  await page.goto('/my/expenses');
+  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  await page.getByLabel('Trip name').fill('Surat client visit');
+  await page.getByLabel('Purpose').fill('Brand shoot at the client plant');
+  await page.getByLabel('From', { exact: true }).fill(today);
+  await page.getByLabel('To', { exact: true }).fill(today);
+  await page.getByRole('button', { name: /Start trip/ }).click();
+  await expect(page).toHaveURL(/\/my\/expenses\/trips\//);
+  await page.getByLabel('Category').selectOption('FW');
+  await page.getByLabel('Distance (km)').fill('100');
+  await expect(page.getByText('Claim: ₹900')).toBeVisible();
+  await page.getByLabel('Details').fill('Ahmedabad to Surat');
+  await page.getByRole('button', { name: 'Add to trip' }).click();
+  await expect(page.getByText(/Added EX-\d+/)).toBeVisible();
+  await page.getByLabel('Category').selectOption('FOOD');
+  await page.getByLabel('Amount (₹)').fill('450');
+  await page.getByLabel('Details').fill('Lunch');
+  await page.getByRole('button', { name: 'Add to trip' }).click();
+  await expect(page.locator('tr', { hasText: 'Lunch' })).toBeVisible();
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Send for approval' }).click();
+  await expect(page.getByText('With manager')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add to trip' })).toHaveCount(0);
+  await logout(page);
+
+  await login(page, 'rohan');
+  await page.goto('/approvals');
+  const trip = page
+    .locator('section', { hasText: 'Trips' })
+    .locator('article', { hasText: 'Surat client visit' });
+  await expect(trip.getByText('₹1,350')).toBeVisible();
+  await trip.getByRole('button', { name: 'Approve' }).click();
+  await expect(page.locator('article', { hasText: 'Surat client visit' })).toHaveCount(0);
+  await logout(page);
+
+  await login(page, 'neha');
+  await page.goto('/approvals');
+  const pay = page.locator('article', { hasText: 'Surat client visit' });
+  await pay.getByRole('button', { name: 'Mark reimbursed' }).click();
+  await expect(page.locator('article', { hasText: 'Surat client visit' })).toHaveCount(0);
+});
+
+test('large amounts need a second approval from someone other than the manager', async ({ page }) => {
+  await login(page, 'meera');
+  await page.goto('/approvals');
+  const second = page.locator('section', { hasText: 'Second approval' });
+  const claim = second.locator('article', { hasText: 'Plant handover dinner' });
+  await expect(claim.getByText(/approved by Meera Shah/)).toHaveCount(0); // Meera gave step 1; she cannot give step 2
+  await logout(page);
+  await login(page, 'neha');
+  await page.goto('/approvals');
+  const c2 = page
+    .locator('section', { hasText: 'Second approval' })
+    .locator('article', { hasText: 'Plant handover dinner' });
+  await expect(c2.getByText('Over the per-claim limit')).toBeVisible();
+  await c2.getByRole('button', { name: 'Approve' }).click();
+  await expect(
+    page
+      .locator('section', { hasText: 'Second approval' })
+      .locator('article', { hasText: 'Plant handover dinner' }),
+  ).toHaveCount(0);
+  await expect(
+    page
+      .locator('article', { hasText: 'Plant handover dinner' })
+      .getByRole('button', { name: 'Mark reimbursed' }),
+  ).toBeVisible();
+});
+
+test('assets: the holder acknowledges; HR issues an ID card from a request and prints it', async ({
+  browser,
+}) => {
+  const k = await browser.newPage();
+  await login(k, 'kunal');
+  await k.goto('/my/assets');
+  await k.getByRole('button', { name: 'I have received it' }).click();
+  await expect(k.getByRole('button', { name: 'I have received it' })).toHaveCount(0);
+  await expect(k.locator('tr', { hasText: 'LAP-' }).getByText('Acknowledged')).toBeVisible();
+  await k.close();
+
+  const hr = await browser.newPage();
+  await login(hr, 'priya');
+  await hr.goto('/approvals');
+  const req = hr
+    .locator('section', { hasText: 'Asset and ID card requests' })
+    .locator('article', { hasText: 'Divya Rao' });
+  await req.getByRole('button', { name: 'Approve' }).click();
+  await hr.locator('article', { hasText: 'Divya Rao' }).getByRole('link', { name: 'Hand over' }).click();
+  await expect(hr).toHaveURL(/\/hr\/assets\?request=/);
+  await hr.getByRole('button', { name: 'Issue ID card' }).click();
+  await expect(
+    hr.locator('section', { hasText: 'Approved requests to hand over' }).getByText(/Divya Rao · ID card/),
+  ).toHaveCount(0);
+  await hr.goto('/hr/id-cards');
+  const row = hr.locator('tr', { hasText: 'Divya Rao' });
+  await expect(row.getByText(/IDC-\d{4}/)).toBeVisible();
+  const [print] = await Promise.all([
+    hr.waitForEvent('popup'),
+    row.getByRole('link', { name: 'Print' }).click(),
+  ]);
+  await expect(print.getByText('Divya Rao')).toBeVisible();
+  await expect(print.getByRole('img', { name: /Check card for Divya Rao/ })).toBeVisible();
+  // The QR leads to a public check page.
+  const verify = await print.request.get(new URL('/', print.url()).toString());
+  expect(verify.status()).toBeLessThan(500);
 });

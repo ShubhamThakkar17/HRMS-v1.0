@@ -189,6 +189,8 @@ const REQ_TONE: Record<string, keyof typeof TONE> = {
   REIMBURSED: 'info',
   ACTIVE: 'good',
   INACTIVE: 'grey',
+  DRAFT: 'grey',
+  FULFILLED: 'info',
 };
 const REQ_LABEL: Record<string, string> = {
   PENDING: 'Pending',
@@ -198,6 +200,8 @@ const REQ_LABEL: Record<string, string> = {
   REIMBURSED: 'Reimbursed',
   ACTIVE: 'Active',
   INACTIVE: 'Inactive',
+  DRAFT: 'Draft',
+  FULFILLED: 'Done',
 };
 export function StatusPill({ status }: { status: string }) {
   return <Pill tone={REQ_TONE[status] ?? 'grey'}>{REQ_LABEL[status] ?? status}</Pill>;

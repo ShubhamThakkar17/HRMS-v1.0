@@ -79,7 +79,7 @@ export function ActionButton({
 }: {
   action: Action;
   fields: Record<string, string>;
-  label: string;
+  label: ReactNode;
   className?: string;
   confirm?: string;
 }) {

@@ -31,26 +31,32 @@ async function audit(action: string, detail: Record<string, unknown>) {
   });
 }
 
+/** Give built-in roles the listed permissions they hold by default (custom role edits are kept). */
+async function addDefaultPermissions(keys: string[]) {
+  const added: Record<string, string[]> = {};
+  for (const role of await db.role.findMany()) {
+    const want = (DEFAULT_ROLES[role.name] ?? []).filter((p) => keys.includes(p));
+    const missing = want.filter((p) => !role.permissions.includes(p));
+    if (!missing.length) continue;
+    await db.role.update({
+      where: { id: role.id },
+      data: { permissions: [...role.permissions, ...missing] },
+    });
+    added[role.name] = missing;
+  }
+  return { added };
+}
+
 const steps: { id: string; run: () => Promise<Record<string, unknown>> }[] = [
   {
     // New v3 permissions go to the built-in roles that hold them by default.
     id: 'v3-role-permissions',
-    async run() {
-      const added: Record<string, string[]> = {};
-      for (const role of await db.role.findMany()) {
-        const want = (DEFAULT_ROLES[role.name] ?? []).filter((p) =>
-          ['sites.manage', 'tracking.view', 'attendance.policy'].includes(p),
-        );
-        const missing = want.filter((p) => !role.permissions.includes(p));
-        if (!missing.length) continue;
-        await db.role.update({
-          where: { id: role.id },
-          data: { permissions: [...role.permissions, ...missing] },
-        });
-        added[role.name] = missing;
-      }
-      return { added };
-    },
+    run: () => addDefaultPermissions(['sites.manage', 'tracking.view', 'attendance.policy']),
+  },
+  {
+    // v4: second expense approval, expense policy, assets.
+    id: 'v4-role-permissions',
+    run: () => addDefaultPermissions(['expense.approve2', 'expense.policy', 'assets.manage']),
   },
   {
     // Web check-in is retired (no location or IP check). Its punches are deleted and the days rebuilt.

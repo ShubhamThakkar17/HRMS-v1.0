@@ -270,6 +270,10 @@ async function main() {
     db.leaveRequest.deleteMany(),
     db.regularisation.deleteMany(),
     db.expenseClaim.deleteMany(),
+    db.expenseReport.deleteMany(),
+    db.assetRequest.deleteMany(),
+    db.assetAssignment.deleteMany(),
+    db.asset.deleteMany(),
     db.announcement.deleteMany(),
     db.faceTemplate.deleteMany(),
     db.consentRecord.deleteMany(),
@@ -414,6 +418,7 @@ async function main() {
           'v3-demo-reseed',
           'v4-company-people',
           'v3-role-permissions',
+          'v4-role-permissions',
           'v3-delete-web-punches',
           'v3-reset-old-face-templates',
           'v3-punch-settings',
@@ -1059,7 +1064,15 @@ async function main() {
   });
   await db.expenseClaim.createMany({
     data: [
-      ex('EX-001', 'E014', addDays(t, -2), 'Travel', 1850, 'Client visits, Gandhinagar', 'PENDING'),
+      ex(
+        'EX-001',
+        'E014',
+        addDays(t, -2),
+        'Travel (bus, train, flight, cab)',
+        1850,
+        'Client visits, Gandhinagar',
+        'PENDING',
+      ),
       ex(
         'EX-002',
         'E006',
@@ -1086,7 +1099,7 @@ async function main() {
         'EX-005',
         'E008',
         addDays(t, -11),
-        'Travel',
+        'Travel (bus, train, flight, cab)',
         420,
         'Cab to print vendor',
         'REJECTED',
@@ -1094,6 +1107,215 @@ async function main() {
         undefined,
         'Please attach the cab receipt.',
       ),
+    ],
+  });
+
+  // A trip for Harsh waiting for his manager (over Rs 10,000, so a second approval follows), and a big
+  // single claim already approved by its manager that waits for the second approver.
+  const tripFrom = workdayNear(addDays(t, -6), -1);
+  const trip = await db.expenseReport.create({
+    data: {
+      code: 'TR-001',
+      employeeId: id('E014'),
+      title: 'Vadodara and Halol client visits',
+      purpose: 'Rooftop solar surveys for two industrial clients',
+      from: toDbDate(tripFrom),
+      to: toDbDate(addDays(tripFrom, 2)),
+      status: 'PENDING',
+      needsSecond: true,
+      submittedAt: new Date(),
+      totalPaise: 0n,
+    },
+  });
+  const tripItems = [
+    {
+      code: 'EX-006',
+      date: tripFrom,
+      category: '4-wheeler (per km)',
+      paise: 180_000,
+      km: 200,
+      note: 'Ahmedabad to Vadodara and back',
+    },
+    {
+      code: 'EX-007',
+      date: tripFrom,
+      category: 'Hotel',
+      paise: 760_000,
+      km: null,
+      note: 'Hotel, Vadodara (2 nights)',
+      flags: ['OVER_LIMIT'],
+    },
+    { code: 'EX-008', date: tripFrom, category: 'Food', paise: 42_000, km: null, note: 'Dinner' },
+    {
+      code: 'EX-009',
+      date: addDays(tripFrom, 1),
+      category: 'Food',
+      paise: 61_000,
+      km: null,
+      note: 'Lunch with client team',
+      flags: ['OVER_LIMIT'],
+    },
+    {
+      code: 'EX-010',
+      date: addDays(tripFrom, 1),
+      category: 'Travel (bus, train, flight, cab)',
+      paise: 95_000,
+      km: null,
+      note: 'Cab to Halol plant',
+    },
+  ];
+  for (const it of tripItems)
+    await db.expenseClaim.create({
+      data: {
+        code: it.code,
+        employeeId: id('E014'),
+        reportId: trip.id,
+        date: toDbDate(it.date),
+        category: it.category,
+        amountPaise: BigInt(Math.round(it.paise)),
+        distanceKm: it.km,
+        policyFlags: it.flags ?? [],
+        note: it.note,
+        status: 'PENDING',
+      },
+    });
+  await db.expenseReport.update({
+    where: { id: trip.id },
+    data: { totalPaise: BigInt(tripItems.reduce((a, i) => a + Math.round(i.paise), 0)) },
+  });
+  await db.expenseClaim.create({
+    data: {
+      code: 'EX-011',
+      employeeId: id('E012'),
+      date: toDbDate(addDays(t, -3)),
+      category: 'Client meeting',
+      amountPaise: 1_240_000n,
+      note: 'Plant handover dinner with client leadership (12 people)',
+      policyFlags: ['OVER_LIMIT', 'NO_RECEIPT'],
+      needsSecond: true,
+      stage: 2,
+      approverId: id('E001'),
+      status: 'PENDING',
+    },
+  });
+
+  // Assets: laptops and phones with acknowledgements, some in stock and in repair, and open requests.
+  const mkAsset = (
+    tag: string,
+    name: string,
+    category: string,
+    serial: string,
+    cost: number,
+    condition: 'NEW' | 'GOOD' | 'FAIR' | 'DAMAGED' = 'GOOD',
+    status: 'IN_STOCK' | 'ASSIGNED' | 'IN_REPAIR' = 'IN_STOCK',
+  ) =>
+    db.asset.create({
+      data: {
+        tag,
+        name,
+        category,
+        serial,
+        costPaise: BigInt(cost * 100),
+        condition,
+        status,
+        purchasedOn: toDbDate(addDays(t, -400)),
+      },
+    });
+  const holders: [string, string, string][] = [
+    ['E002', 'Dell Latitude 5440', 'Laptop'],
+    ['E003', 'Dell Latitude 5440', 'Laptop'],
+    ['E006', 'MacBook Air M3', 'Laptop'],
+    ['E007', 'Lenovo ThinkPad E14', 'Laptop'],
+    ['E008', 'Lenovo ThinkPad E14', 'Laptop'],
+    ['E011', 'MacBook Pro 14', 'Laptop'],
+    ['E014', 'Samsung Galaxy A35', 'Phone'],
+    ['E014', 'Jio business SIM', 'SIM'],
+  ];
+  let lap = 0;
+  let phn = 0;
+  let sim = 0;
+  for (const [code, name, category] of holders) {
+    const tag =
+      category === 'Laptop'
+        ? `LAP-${String(++lap).padStart(4, '0')}`
+        : category === 'Phone'
+          ? `PHN-${String(++phn).padStart(4, '0')}`
+          : `SIM-${String(++sim).padStart(4, '0')}`;
+    const a = await mkAsset(
+      tag,
+      name,
+      category,
+      `SN${1000 + lap + phn + sim}`,
+      category === 'Laptop' ? 78_000 : category === 'Phone' ? 24_000 : 0,
+      'GOOD',
+      'ASSIGNED',
+    );
+    await db.assetAssignment.create({
+      data: {
+        assetId: a.id,
+        employeeId: id(code),
+        assignedById: id('E003'),
+        assignedAt: istInstant(addDays(t, -120), '11:00'),
+        conditionOut: 'GOOD',
+        acknowledgedAt: code === 'E008' ? null : istInstant(addDays(t, -119), '10:00'),
+      },
+    });
+  }
+  await mkAsset(
+    `LAP-${String(++lap).padStart(4, '0')}`,
+    'Dell Latitude 5450',
+    'Laptop',
+    'SN2001',
+    82_000,
+    'NEW',
+  );
+  await mkAsset(
+    `LAP-${String(++lap).padStart(4, '0')}`,
+    'Lenovo ThinkPad E14',
+    'Laptop',
+    'SN2002',
+    64_000,
+    'DAMAGED',
+    'IN_REPAIR',
+  );
+  await mkAsset(
+    `PHN-${String(++phn).padStart(4, '0')}`,
+    'Samsung Galaxy A35',
+    'Phone',
+    'SN2003',
+    24_000,
+    'NEW',
+  );
+  const kunalLap = await db.asset.findFirstOrThrow({
+    where: { assignments: { some: { employeeId: id('E008') } } },
+  });
+  await db.assetRequest.createMany({
+    data: [
+      {
+        code: 'AR-001',
+        employeeId: id('E011'),
+        kind: 'ID_CARD',
+        category: 'ID card',
+        reason: 'Lost my ID card at the client site',
+      },
+      {
+        code: 'AR-002',
+        employeeId: id('E008'),
+        kind: 'REPLACEMENT',
+        category: 'Laptop',
+        assetId: kunalLap.id,
+        reason: 'Keyboard keys failing',
+        status: 'APPROVED',
+        deciderId: id('E003'),
+        decidedAt: new Date(),
+      },
+      {
+        code: 'AR-003',
+        employeeId: id('E013'),
+        kind: 'NEW',
+        category: 'Phone',
+        reason: 'Need a phone for plant shift coordination',
+      },
     ],
   });
 
@@ -1143,7 +1365,9 @@ async function main() {
   });
   console.log(`Done: ${PEOPLE.length} employees, ${all.length} punches, ${dayRows.length} attendance days.`);
   console.log(`Demo kiosk: /kiosk/${kiosk.id}?k=${kioskToken}`);
-  console.log('Demo sign-in (AUTH_DEMO=true): any seeded email such as priya@demo.example, password demo123');
+  console.log(
+    'Demo sign-in (AUTH_DEMO=true): any @demo.example profile such as priya@demo.example, password demo123',
+  );
 }
 
 main()

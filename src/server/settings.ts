@@ -36,6 +36,11 @@ export const LeaveSettings = z.object({
   backdateDays: z.number().int().min(0).max(90),
 });
 export type LeaveSettings = z.infer<typeof LeaveSettings>;
+export const ExpenseSettings = z.object({
+  /** Claims and trips above this (paise) need a second approver after the manager. null = never. */
+  secondApprovalAbovePaise: z.number().int().min(0).nullable(),
+});
+export type ExpenseSettings = z.infer<typeof ExpenseSettings>;
 export const CompanySettings = z.object({ name: z.string().min(1) });
 export const SheetsSettings = z.object({
   sheetId: z.string().default(''),
@@ -59,6 +64,7 @@ const DEFAULTS = {
   tracking: { intervalMin: 10, retentionDays: 90, stopMinutes: 15 },
   sites: { defaultRadiusM: 100 },
   leave: { backdateDays: 30 },
+  expenses: { secondApprovalAbovePaise: 1_000_000 as number | null },
   retention: { coordsDays: 90 },
   company: { name: 'Silver Touch' },
   sheets: { sheetId: process.env.GOOGLE_SHEET_ID ?? '', lastSyncAt: '', lastSyncBy: '', lastResults: [] },
@@ -68,6 +74,7 @@ const SCHEMAS = {
   tracking: TrackingSettings,
   sites: SitesSettings,
   leave: LeaveSettings,
+  expenses: ExpenseSettings,
   retention: RetentionSettings,
   company: CompanySettings,
   sheets: SheetsSettings,

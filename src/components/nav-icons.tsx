@@ -31,6 +31,9 @@ import {
   Gavel,
   ListChecks,
   Factory,
+  Scale,
+  Laptop,
+  IdCard,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -55,6 +58,10 @@ export const NAV_ICON: Record<string, LucideIcon> = {
   '/hr/attendance/summary': ListChecks,
   '/hr/policies': Gavel,
   '/admin/sites': Factory,
+  '/finance/expense-policy': Scale,
+  '/my/assets': Laptop,
+  '/hr/assets': Laptop,
+  '/hr/id-cards': IdCard,
   '/hr/employees': Users,
   '/hr/attendance': CalendarDays,
   '/hr/leave': CalendarHeart,

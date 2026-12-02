@@ -1,14 +1,20 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import {
   CalendarHeart,
   CheckCheck,
   ClipboardEdit,
+  IdCard,
+  Laptop,
+  Luggage,
   MapPinned,
   Paperclip,
   ReceiptText,
   Wallet,
 } from 'lucide-react';
+import { FLAG_LABEL, type PolicyFlag } from '@/lib/expense-policy';
+import { REQUEST_KIND_LABEL } from '@/lib/assets';
 import { requireUser } from '@/server/current-user';
 import { approvalsInbox } from '@/server/services/approvals';
 import { decideAction, reimburseAction } from '@/server/actions/requests';
@@ -22,6 +28,42 @@ import { ActionButton, DecideButtons } from '@/components/forms';
 import { Avatar, Empty, PageHead, Stack } from '@/components/ui';
 
 export const metadata = { title: 'Approvals' };
+
+function ClaimNote({
+  x,
+}: {
+  x: {
+    id: string;
+    note: string;
+    receiptKey: string | null;
+    policyFlags: string[];
+    distanceKm: number | null;
+  };
+}) {
+  return (
+    <>
+      {x.note}
+      {x.distanceKm ? <span className="text-muted"> · {x.distanceKm} km</span> : null}{' '}
+      {x.receiptKey ? (
+        <a
+          href={`/api/receipts/${x.id}`}
+          target="_blank"
+          rel="noopener"
+          className="ml-1 inline-flex items-center gap-1"
+        >
+          <Paperclip className="size-3.5" /> View receipt
+        </a>
+      ) : (
+        <span className="text-muted">· no receipt</span>
+      )}
+      {x.policyFlags.length ? (
+        <div className="text-[13px] text-warn">
+          {x.policyFlags.map((f) => FLAG_LABEL[f as PolicyFlag] ?? f).join(', ')}
+        </div>
+      ) : null}
+    </>
+  );
+}
 
 const REVIEW_LABEL: Record<string, string> = {
   OUTSIDE_GEOFENCE: 'Outside site',
@@ -186,6 +228,27 @@ export default async function Approvals() {
           ))}
         </Section>
       ) : null}
+      {decides && inbox.trips.length ? (
+        <Section title="Trips" count={inbox.trips.length}>
+          {inbox.trips.map((t) => (
+            <Request
+              key={t.id}
+              name={t.employee.name}
+              dept={t.employee.dept}
+              kind={`${t._count.items} expenses`}
+              icon={<Luggage />}
+              title={`${t.title} · ${formatINR(t.totalPaise)}`}
+              detail={`${t.code} · ${fmtShort(fromDbDate(t.from))} – ${fmtShort(fromDbDate(t.to))}${t.needsSecond ? ' · needs a second approval after you' : ''}`}
+              note={
+                <>
+                  {t.purpose} <Link href={`/my/expenses/trips/${t.id}`}>See expenses and receipts</Link>
+                </>
+              }
+              actions={<DecideButtons action={decideAction} kind="trip" id={t.id} />}
+            />
+          ))}
+        </Section>
+      ) : null}
       {decides && inbox.expenses.length ? (
         <Section title="Expense claims" count={inbox.expenses.length}>
           {inbox.expenses.map((x) => (
@@ -196,31 +259,67 @@ export default async function Approvals() {
               kind={x.category}
               icon={<ReceiptText />}
               title={`${formatINR(x.amountPaise)} · ${fmtShort(fromDbDate(x.date))}`}
-              detail={x.code}
-              note={
-                <>
-                  {x.note}{' '}
-                  {x.receiptKey ? (
-                    <a
-                      href={`/api/receipts/${x.id}`}
-                      target="_blank"
-                      rel="noopener"
-                      className="ml-1 inline-flex items-center gap-1"
-                    >
-                      <Paperclip className="size-3.5" /> View receipt
-                    </a>
-                  ) : (
-                    <span className="text-muted">· no receipt</span>
-                  )}
-                </>
-              }
+              detail={`${x.code}${x.needsSecond ? ' · needs a second approval after you' : ''}`}
+              note={<ClaimNote x={x} />}
               actions={<DecideButtons action={decideAction} kind="expense" id={x.id} />}
             />
           ))}
         </Section>
       ) : null}
-      {user.permissions.has('expense.pay') && inbox.toPay.length ? (
-        <Section title="Approved claims to reimburse" count={inbox.toPay.length}>
+      {inbox.secondClaims.length || inbox.secondTrips.length ? (
+        <Section
+          title="Second approval (large amounts)"
+          count={inbox.secondClaims.length + inbox.secondTrips.length}
+        >
+          {inbox.secondTrips.map((t) => (
+            <Request
+              key={t.id}
+              name={t.employee.name}
+              dept={t.employee.dept}
+              kind="Trip"
+              icon={<Luggage />}
+              title={`${t.title} · ${formatINR(t.totalPaise)}`}
+              detail={`${t.code} · approved by ${t.approver?.name ?? 'manager'}`}
+              note={<Link href={`/my/expenses/trips/${t.id}`}>See expenses and receipts</Link>}
+              actions={<DecideButtons action={decideAction} kind="trip" id={t.id} />}
+            />
+          ))}
+          {inbox.secondClaims.map((x) => (
+            <Request
+              key={x.id}
+              name={x.employee.name}
+              dept={x.employee.dept}
+              kind={x.category}
+              icon={<ReceiptText />}
+              title={`${formatINR(x.amountPaise)} · ${fmtShort(fromDbDate(x.date))}`}
+              detail={`${x.code} · approved by ${x.approver?.name ?? 'manager'}`}
+              note={<ClaimNote x={x} />}
+              actions={<DecideButtons action={decideAction} kind="expense" id={x.id} />}
+            />
+          ))}
+        </Section>
+      ) : null}
+      {user.permissions.has('expense.pay') && (inbox.toPay.length || inbox.tripsToPay.length) ? (
+        <Section title="Approved, to reimburse" count={inbox.toPay.length + inbox.tripsToPay.length}>
+          {inbox.tripsToPay.map((t) => (
+            <Request
+              key={t.id}
+              name={t.employee.name}
+              dept={t.employee.dept}
+              kind="Trip"
+              icon={<Wallet />}
+              title={`${t.title} · ${formatINR(t.totalPaise)}`}
+              detail={t.code}
+              note={<Link href={`/my/expenses/trips/${t.id}`}>{t._count.items} expenses</Link>}
+              actions={
+                <ActionButton
+                  action={reimburseAction}
+                  fields={{ id: t.id, kind: 'trip' }}
+                  label="Mark reimbursed"
+                />
+              }
+            />
+          ))}
           {inbox.toPay.map((x) => (
             <Request
               key={x.id}
@@ -230,23 +329,37 @@ export default async function Approvals() {
               icon={<Wallet />}
               title={`${formatINR(x.amountPaise)} · ${fmtShort(fromDbDate(x.date))}`}
               detail={x.code}
-              note={
-                <>
-                  {x.note}{' '}
-                  {x.receiptKey ? (
-                    <a
-                      href={`/api/receipts/${x.id}`}
-                      target="_blank"
-                      rel="noopener"
-                      className="ml-1 inline-flex items-center gap-1"
-                    >
-                      <Paperclip className="size-3.5" /> View receipt
-                    </a>
-                  ) : null}
-                </>
-              }
+              note={<ClaimNote x={x} />}
               actions={
                 <ActionButton action={reimburseAction} fields={{ id: x.id }} label="Mark reimbursed" />
+              }
+            />
+          ))}
+        </Section>
+      ) : null}
+      {inbox.assetRequests.length ? (
+        <Section
+          title="Asset and ID card requests"
+          count={inbox.assetRequests.filter((r) => r.status === 'PENDING').length}
+        >
+          {inbox.assetRequests.map((r) => (
+            <Request
+              key={r.id}
+              name={r.employee.name}
+              dept={r.employee.dept}
+              kind={REQUEST_KIND_LABEL[r.kind]}
+              icon={r.kind === 'ID_CARD' ? <IdCard /> : <Laptop />}
+              title={r.kind === 'ID_CARD' ? 'ID card' : `${r.category}${r.asset ? ` · ${r.asset.tag}` : ''}`}
+              detail={`${r.code}${r.status === 'APPROVED' ? ' · approved, waiting to be handed over' : ''}`}
+              note={r.reason}
+              actions={
+                r.status === 'PENDING' ? (
+                  <DecideButtons action={decideAction} kind="asset" id={r.id} />
+                ) : (
+                  <Link className="btn btn-sm" href={`/hr/assets?request=${r.id}`}>
+                    Hand over
+                  </Link>
+                )
               }
             />
           ))}

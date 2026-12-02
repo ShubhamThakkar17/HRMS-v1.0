@@ -1,5 +1,46 @@
 # Changelog
 
+## v3.1.0 (2026-12-02): punch locations, speed, companies, expenses, assets and ID cards
+
+### Quick fixes
+
+- **Managers see where people punched:** Team → Punch locations (map plus list with site, distance, coordinates,
+  GPS accuracy and review state), linked from each person on Team overview.
+- **GPS only** (when Face ID does not work) now counts straight away inside an assigned work site; outside a site
+  it goes to the manager. Punch options: Smart Punch (face + GPS), GPS only, office code. No web check-in.
+- **Backdated leave:** apply for days up to 30 days back (Settings); approvers see "Backdated".
+- **Faster tab switching:** visited pages stay in the browser for a minute, pages load in full when you hover
+  or touch a menu item, and the bottom tabs are pre-loaded.
+
+### People
+
+- **Companies:** Silver Touch and Silver Touch Green; each person belongs to one (shown on records, used for
+  ID cards, filters and later payslips).
+- **Personal passwords:** HR issues a temporary password (shown once); the person must choose their own at
+  first sign-in. The shared demo password works only for invented @demo.example profiles.
+- **New profiles:** Shubham Thakkar (Super Admin, Manager), Shruti Rawal (HR Admin, Manager), Shahil Singh
+  (Director), Silver Touch Green.
+- **People dashboard:** today's status, teams and work mode as donuts; attendance trend, late marks and leave by
+  team, tenure and joiners; filter by team, company or manager.
+
+### Expenses
+
+- **Policy categories:** 2-wheeler (Rs 4/km) and 4-wheeler (Rs 9/km) by distance, fuel, phone, food, travel,
+  hotel and more, each with per-claim and monthly limits, receipt rules, and soft (flag) or hard (refuse)
+  limits. Finance edits them under Finance → Expense policy.
+- **Trips:** put hotel, travel and food from one trip under one umbrella and send it once.
+- **Approval chain:** manager first; above Rs 10,000 (configurable) a second approver (Finance or Director)
+  must also approve; then Finance reimburses.
+
+### Assets and ID cards
+
+- Asset register (laptops, phones, SIMs, ID cards...), assignment with the holder's acknowledgement, condition
+  at hand-over and return (damaged goes to repair, lost is retired), and requests for new items, replacements,
+  repairs and ID cards.
+- **ID cards:** photo and card details (blood group, emergency contact) on My profile; HR prints branded cards
+  (front and back, CR80 size) per company or team; the QR opens a public check page that confirms the person
+  still works here. Card photos are separate from Face ID, which still stores no photos.
+
 ## v3.0.0 (2026-11-30): Smart Punch, work sites, live tracking, attendance policies
 
 Phase 1 of the v3 plan (`docs/v3-audit-and-plan.md`). Demo walk-through: `docs/demo-script.md`.

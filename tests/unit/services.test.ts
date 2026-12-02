@@ -264,7 +264,7 @@ describe('expenses', () => {
   it('flows Pending → Approved by manager → Reimbursed by Finance', async () => {
     const claim = await submitExpense(await asUser(c.A.id), {
       date: businessDate(),
-      category: 'Travel',
+      category: 'TRAVEL',
       amountPaise: 185050,
       note: 'Cab',
     });
@@ -279,7 +279,7 @@ describe('expenses', () => {
     await expect(
       submitExpense(await asUser(c.A.id), {
         date: businessDate(),
-        category: 'Food',
+        category: 'FOOD',
         amountPaise: 100,
         note: 'x',
         receipt: fake,
@@ -673,5 +673,186 @@ describe('people dashboard', () => {
     const ops = await peopleDashboard(await asUser(c.H.id), { managerId: c.M.id });
     expect(ops.headcount).toBe(2);
     await expect(peopleDashboard(await asUser(c.A.id), {})).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
+describe('v4: expense policy, trips and the approval chain', () => {
+  const today = () => businessDate();
+  it('distance claims are km x rate; hard limits refuse; soft limits flag', async () => {
+    const asha = await asUser(c.A.id);
+    const fw = await submitExpense(asha, { date: today(), category: 'FW', km: 42, note: 'Client visit' });
+    expect(fw).toMatchObject({ amountPaise: 37_800n, distanceKm: 42, policyFlags: [] });
+    const food = await submitExpense(asha, {
+      date: today(),
+      category: 'FOOD',
+      amountPaise: 60_000,
+      note: 'Team dinner',
+      receipt: null,
+    });
+    expect(food.policyFlags).toEqual(expect.arrayContaining(['OVER_LIMIT', 'NO_RECEIPT']));
+    // Phone: hard limit Rs 1,000 a month and a receipt is always needed.
+    await expect(
+      submitExpense(asha, { date: today(), category: 'PHONE', amountPaise: 50_000, note: 'Bill' }),
+    ).rejects.toThrow(/Attach a receipt/);
+  });
+
+  it('a trip groups expenses and is decided as one; large ones need a second approver', async () => {
+    const { createTrip, addTripItem, submitTrip, decideTrip, reimburseTrip, removeTripItem } =
+      await import('@/server/services/expenses');
+    const asha = await asUser(c.A.id);
+    const from = addDays(today(), -2);
+    const trip = await createTrip(asha, {
+      title: 'Mumbai visit',
+      purpose: 'Client survey',
+      from,
+      to: today(),
+    });
+    await expect(submitTrip(asha, trip.id)).rejects.toThrow(/at least one/);
+    await addTripItem(asha, trip.id, {
+      date: from,
+      category: 'TRAVEL',
+      amountPaise: 650_000,
+      note: 'Flight',
+    });
+    const hotel = await addTripItem(asha, trip.id, {
+      date: from,
+      category: 'HOTEL',
+      amountPaise: 380_000,
+      note: 'Hotel',
+    });
+    await addTripItem(asha, trip.id, { date: today(), category: 'FOOD', amountPaise: 40_000, note: 'Lunch' });
+    await expect(
+      addTripItem(asha, trip.id, {
+        date: addDays(from, -5),
+        category: 'FOOD',
+        amountPaise: 100,
+        note: 'Too early',
+      }),
+    ).rejects.toThrow(/within the trip/);
+    await removeTripItem(asha, hotel.id);
+    await addTripItem(asha, trip.id, {
+      date: from,
+      category: 'HOTEL',
+      amountPaise: 390_000,
+      note: 'Hotel (final)',
+    });
+    const sent = await submitTrip(asha, trip.id);
+    expect(sent).toMatchObject({ status: 'PENDING', totalPaise: 1_080_000n, needsSecond: true });
+    await expect(
+      addTripItem(asha, trip.id, { date: today(), category: 'FOOD', amountPaise: 100, note: 'Late' }),
+    ).rejects.toThrow(/cannot be changed/);
+    // Single items of a trip cannot be decided on their own.
+    const item = await db.expenseClaim.findFirstOrThrow({ where: { reportId: trip.id } });
+    await expect(decideExpense(await asUser(c.M.id), item.id, true, '')).rejects.toThrow(/decide the trip/);
+    // Manager approves → second approval (Finance), not the manager again.
+    const step1 = await decideTrip(await asUser(c.M.id), trip.id, true, '');
+    expect(step1).toMatchObject({ status: 'PENDING', stage: 2 });
+    await expect(decideTrip(await asUser(c.M.id), trip.id, true, '')).rejects.toBeInstanceOf(ForbiddenError);
+    expect((await approvalsInbox(await asUser(c.F.id))).secondTrips).toHaveLength(1);
+    await expect(reimburseTrip(await asUser(c.F.id), trip.id)).rejects.toThrow(/Only approved/);
+    const done = await decideTrip(await asUser(c.D.id), trip.id, true, '');
+    expect(done.status).toBe('APPROVED');
+    await reimburseTrip(await asUser(c.F.id), trip.id);
+    const items = await db.expenseClaim.findMany({ where: { reportId: trip.id } });
+    expect(items.every((i) => i.status === 'REIMBURSED')).toBe(true);
+  });
+
+  it('small claims need only the manager', async () => {
+    const asha = await asUser(c.A.id);
+    const x = await submitExpense(asha, {
+      date: today(),
+      category: 'TRAVEL',
+      amountPaise: 50_000,
+      note: 'Auto',
+    });
+    expect(x.needsSecond).toBe(false);
+    expect((await decideExpense(await asUser(c.M.id), x.id, true, '')).status).toBe('APPROVED');
+  });
+});
+
+describe('v4: assets and ID cards', () => {
+  it('assign → acknowledge → request replacement → approve → hand over; the old one comes back damaged', async () => {
+    const svc = await import('@/server/services/assets');
+    const hr = await asUser(c.H.id);
+    const asha = await asUser(c.A.id);
+    const lap = await svc.createAsset(hr, {
+      name: 'Dell 5440',
+      category: 'Laptop',
+      serial: 'SN1',
+      purchasedOn: null,
+      costPaise: 6_500_000,
+      condition: 'NEW',
+      notes: null,
+    });
+    expect(lap.tag).toBe('LAP-0001');
+    await expect(
+      svc.createAsset(asha, {
+        name: 'x',
+        category: 'Laptop',
+        serial: null,
+        purchasedOn: null,
+        costPaise: null,
+        condition: 'NEW',
+        notes: null,
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    const asg = await svc.assignAsset(hr, lap.id, c.A.id, null);
+    await expect(svc.assignAsset(hr, lap.id, c.B.id, null)).rejects.toThrow(/not in stock/);
+    await svc.acknowledgeAsset(asha, asg.id, 'Small scratch');
+    const req = await svc.requestAsset(asha, {
+      kind: 'REPLACEMENT',
+      category: 'Laptop',
+      assetId: lap.id,
+      reason: 'Battery dead',
+    });
+    await expect(
+      svc.requestAsset(asha, { kind: 'REPLACEMENT', category: 'Laptop', assetId: lap.id, reason: 'again' }),
+    ).rejects.toThrow(/open request/);
+    await expect(svc.decideAssetRequest(await asUser(c.M.id), req.id, true, '')).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+    await svc.decideAssetRequest(hr, req.id, true, '');
+    const spare = await svc.createAsset(hr, {
+      name: 'Dell 5450',
+      category: 'Laptop',
+      serial: 'SN2',
+      purchasedOn: null,
+      costPaise: null,
+      condition: 'NEW',
+      notes: null,
+    });
+    await svc.fulfilAssetRequest(hr, req.id, spare.id);
+    const old = await db.asset.findUniqueOrThrow({ where: { id: lap.id } });
+    expect(old).toMatchObject({ status: 'IN_REPAIR', condition: 'DAMAGED' });
+    const holding = await db.assetAssignment.findMany({
+      where: { employeeId: c.A.id, returnedAt: null },
+      include: { asset: true },
+    });
+    expect(holding.map((h) => h.asset.tag)).toEqual(['LAP-0002']);
+  });
+
+  it('an ID card request issues a card; the QR token cannot be forged', async () => {
+    const svc = await import('@/server/services/assets');
+    const { cardToken, parseCardToken, verifyCard } = await import('@/server/services/id-cards');
+    const hr = await asUser(c.H.id);
+    const r = await svc.requestAsset(await asUser(c.B.id), {
+      kind: 'ID_CARD',
+      category: 'ID card',
+      assetId: null,
+      reason: 'Lost my card',
+    });
+    await svc.decideAssetRequest(hr, r.id, true, '');
+    await svc.fulfilAssetRequest(hr, r.id, null);
+    const card = await db.assetAssignment.findFirstOrThrow({
+      where: { employeeId: c.B.id, returnedAt: null },
+      include: { asset: true },
+    });
+    expect(card.asset).toMatchObject({ category: 'ID card', tag: 'IDC-0001' });
+    const t = cardToken('B01');
+    expect(parseCardToken(t)).toBe('B01');
+    expect(parseCardToken(t.replace('B01', 'A01'))).toBeNull();
+    expect((await verifyCard(t))?.name).toBe('Bharat');
+    await setEmployeeStatus(hr, c.B.id, false);
+    expect((await verifyCard(t))?.status).toBe('INACTIVE');
   });
 });

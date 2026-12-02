@@ -93,6 +93,7 @@ enum RequestStatus {
 }
 
 enum ExpenseStatus {
+  DRAFT // an item of a trip report that has not been submitted yet
   PENDING
   APPROVED
   REJECTED
@@ -130,6 +131,9 @@ model Employee {
   entityId           String? // legal entity that employs (and pays) this person
   entity             LegalEntity?   @relation(fields: [entityId], references: [id])
   /// scrypt hash of a personal password (issued by HR as a temporary password, changed at first sign-in)
+  photoKey           String? // ID card photo (not used for Face ID)
+  bloodGroup         String?
+  emergencyPhone     String?
   passwordHash       String?
   mustChangePassword Boolean        @default(false)
   passwordSetAt      DateTime?      @db.Timestamptz
@@ -147,6 +151,15 @@ model Employee {
   expenses       ExpenseClaim[]      @relation("ExpenseClaimant")
   expApprovals   ExpenseClaim[]      @relation("ExpenseApprover")
   expPayments    ExpenseClaim[]      @relation("ExpensePayer")
+  expSecond      ExpenseClaim[]      @relation("ExpenseSecondApprover")
+  expReports     ExpenseReport[]     @relation("ReportClaimant")
+  repApprovals   ExpenseReport[]     @relation("ReportApprover")
+  repSecond      ExpenseReport[]     @relation("ReportSecondApprover")
+  repPayments    ExpenseReport[]     @relation("ReportPayer")
+  assets         AssetAssignment[]   @relation("AssetHolder")
+  assetsGiven    AssetAssignment[]   @relation("AssetGiver")
+  assetRequests  AssetRequest[]      @relation("AssetRequester")
+  assetDecisions AssetRequest[]      @relation("AssetDecider")
   announcements  Announcement[]
   faceTemplate   FaceTemplate?
   consents       ConsentRecord[]
@@ -427,28 +440,173 @@ model Regularisation {
 }
 
 model ExpenseClaim {
-  id          String        @id @default(cuid())
-  code        String        @unique
-  employeeId  String
-  employee    Employee      @relation("ExpenseClaimant", fields: [employeeId], references: [id], onDelete: Cascade)
-  date        DateTime      @db.Date
-  category    String
-  amountPaise BigInt
-  note        String
-  receiptKey  String?
-  receiptName String?
-  receiptType String?
-  status      ExpenseStatus @default(PENDING)
-  approverId  String?
-  approver    Employee?     @relation("ExpenseApprover", fields: [approverId], references: [id])
-  paidById    String?
-  paidBy      Employee?     @relation("ExpensePayer", fields: [paidById], references: [id])
-  comment     String?
-  decidedAt   DateTime?     @db.Timestamptz
-  paidAt      DateTime?     @db.Timestamptz
-  createdAt   DateTime      @default(now()) @db.Timestamptz
+  id               String         @id @default(cuid())
+  code             String         @unique
+  employeeId       String
+  employee         Employee       @relation("ExpenseClaimant", fields: [employeeId], references: [id], onDelete: Cascade)
+  date             DateTime       @db.Date
+  category         String
+  amountPaise      BigInt
+  note             String
+  receiptKey       String?
+  receiptName      String?
+  receiptType      String?
+  distanceKm       Float? // 2-wheeler / 4-wheeler claims: km x rate
+  policyFlags      String[]       @default([]) // OVER_LIMIT, OVER_MONTHLY, NO_RECEIPT
+  reportId         String?
+  report           ExpenseReport? @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  stage            Int            @default(1) // 1 = manager, 2 = second approver
+  needsSecond      Boolean        @default(false)
+  secondApproverId String?
+  secondApprover   Employee?      @relation("ExpenseSecondApprover", fields: [secondApproverId], references: [id])
+  status           ExpenseStatus  @default(PENDING)
+  approverId       String?
+  approver         Employee?      @relation("ExpenseApprover", fields: [approverId], references: [id])
+  paidById         String?
+  paidBy           Employee?      @relation("ExpensePayer", fields: [paidById], references: [id])
+  comment          String?
+  decidedAt        DateTime?      @db.Timestamptz
+  paidAt           DateTime?      @db.Timestamptz
+  createdAt        DateTime       @default(now()) @db.Timestamptz
 
   @@index([employeeId, status])
+  @@index([reportId])
+}
+
+/// Policy for an expense category, e.g. 4-wheeler at Rs 9/km, food up to Rs 500 a claim.
+model ExpenseCategory {
+  code              String  @id
+  name              String  @unique
+  kind              String  @default("AMOUNT") // AMOUNT or DISTANCE
+  ratePerKmPaise    Int? // DISTANCE only
+  maxPerClaimPaise  Int?
+  maxPerMonthPaise  Int?
+  receiptAbovePaise Int? // a receipt is needed above this amount (0 = always)
+  hardLimit         Boolean @default(false) // true: refuse over-limit claims; false: allow and flag
+  active            Boolean @default(true)
+  sortOrder         Int     @default(0)
+}
+
+/// A trip or event: many expenses (hotel, travel, food) approved and paid together.
+model ExpenseReport {
+  id               String         @id @default(cuid())
+  code             String         @unique
+  employeeId       String
+  employee         Employee       @relation("ReportClaimant", fields: [employeeId], references: [id], onDelete: Cascade)
+  title            String
+  purpose          String
+  from             DateTime       @db.Date
+  to               DateTime       @db.Date
+  status           ExpenseStatus  @default(DRAFT)
+  stage            Int            @default(1)
+  needsSecond      Boolean        @default(false)
+  totalPaise       BigInt         @default(0)
+  approverId       String?
+  approver         Employee?      @relation("ReportApprover", fields: [approverId], references: [id])
+  secondApproverId String?
+  secondApprover   Employee?      @relation("ReportSecondApprover", fields: [secondApproverId], references: [id])
+  paidById         String?
+  paidBy           Employee?      @relation("ReportPayer", fields: [paidById], references: [id])
+  comment          String?
+  submittedAt      DateTime?      @db.Timestamptz
+  decidedAt        DateTime?      @db.Timestamptz
+  paidAt           DateTime?      @db.Timestamptz
+  createdAt        DateTime       @default(now()) @db.Timestamptz
+  items            ExpenseClaim[]
+
+  @@index([employeeId, status])
+}
+
+enum AssetStatus {
+  IN_STOCK
+  ASSIGNED
+  IN_REPAIR
+  RETIRED
+}
+
+enum AssetCondition {
+  NEW
+  GOOD
+  FAIR
+  DAMAGED
+  LOST
+}
+
+enum AssetRequestKind {
+  NEW
+  REPLACEMENT
+  REPAIR
+  ID_CARD
+}
+
+enum AssetRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  FULFILLED
+  CANCELLED
+}
+
+/// Company property: laptops, phones, SIMs, ID cards, vehicles.
+model Asset {
+  id          String            @id @default(cuid())
+  tag         String            @unique // e.g. LAP-0007
+  name        String
+  category    String // Laptop, Phone, SIM, ID card, Vehicle, Furniture, Other
+  serial      String?
+  purchasedOn DateTime?         @db.Date
+  costPaise   BigInt?
+  condition   AssetCondition    @default(NEW)
+  status      AssetStatus       @default(IN_STOCK)
+  entityId    String?
+  notes       String?
+  createdAt   DateTime          @default(now()) @db.Timestamptz
+  assignments AssetAssignment[]
+  requests    AssetRequest[]
+
+  @@index([status])
+}
+
+/// One hand-over of an asset to a person, acknowledged by them, closed when it comes back.
+model AssetAssignment {
+  id             String          @id @default(cuid())
+  assetId        String
+  asset          Asset           @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  employeeId     String
+  employee       Employee        @relation("AssetHolder", fields: [employeeId], references: [id], onDelete: Cascade)
+  assignedById   String?
+  assignedBy     Employee?       @relation("AssetGiver", fields: [assignedById], references: [id])
+  assignedAt     DateTime        @default(now()) @db.Timestamptz
+  conditionOut   AssetCondition
+  acknowledgedAt DateTime?       @db.Timestamptz
+  ackNote        String?
+  returnedAt     DateTime?       @db.Timestamptz
+  conditionIn    AssetCondition?
+  returnNote     String?
+
+  @@index([employeeId])
+  @@index([assetId])
+}
+
+/// An employee asks for a new asset, a replacement, a repair or an ID card.
+model AssetRequest {
+  id         String             @id @default(cuid())
+  code       String             @unique
+  employeeId String
+  employee   Employee           @relation("AssetRequester", fields: [employeeId], references: [id], onDelete: Cascade)
+  kind       AssetRequestKind
+  category   String
+  assetId    String?
+  asset      Asset?             @relation(fields: [assetId], references: [id])
+  reason     String
+  status     AssetRequestStatus @default(PENDING)
+  deciderId  String?
+  decider    Employee?          @relation("AssetDecider", fields: [deciderId], references: [id])
+  comment    String?
+  decidedAt  DateTime?          @db.Timestamptz
+  createdAt  DateTime           @default(now()) @db.Timestamptz
+
+  @@index([status])
 }
 
 model Announcement {
