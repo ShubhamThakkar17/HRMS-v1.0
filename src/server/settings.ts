@@ -31,6 +31,11 @@ export const TrackingSettings = z.object({
 export type TrackingSettings = z.infer<typeof TrackingSettings>;
 export const SitesSettings = z.object({ defaultRadiusM: z.number().int().min(25).max(5000) });
 export type SitesSettings = z.infer<typeof SitesSettings>;
+export const LeaveSettings = z.object({
+  /** How many days back a leave request may start (sick leave, forgotten requests). 0 = no backdating. */
+  backdateDays: z.number().int().min(0).max(90),
+});
+export type LeaveSettings = z.infer<typeof LeaveSettings>;
 export const CompanySettings = z.object({ name: z.string().min(1) });
 export const SheetsSettings = z.object({
   sheetId: z.string().default(''),
@@ -53,6 +58,7 @@ const DEFAULTS = {
   },
   tracking: { intervalMin: 10, retentionDays: 90, stopMinutes: 15 },
   sites: { defaultRadiusM: 100 },
+  leave: { backdateDays: 30 },
   retention: { coordsDays: 90 },
   company: { name: 'Silver Touch' },
   sheets: { sheetId: process.env.GOOGLE_SHEET_ID ?? '', lastSyncAt: '', lastSyncBy: '', lastResults: [] },
@@ -61,6 +67,7 @@ const SCHEMAS = {
   punch: PunchSettings,
   tracking: TrackingSettings,
   sites: SitesSettings,
+  leave: LeaveSettings,
   retention: RetentionSettings,
   company: CompanySettings,
   sheets: SheetsSettings,

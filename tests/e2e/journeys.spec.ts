@@ -37,7 +37,7 @@ test('rejecting needs a reason', async ({ page }) => {
   await expect(page.locator('article', { hasText: 'Team lunch on shoot day' })).toHaveCount(0);
 });
 
-test('without Face ID an employee punches with manager approval, and the manager approves', async ({
+test('GPS only (no Face ID) inside the site counts at once, and the manager sees where', async ({
   browser,
 }) => {
   const ctx = await browser.newContext({
@@ -54,27 +54,27 @@ test('without Face ID an employee punches with manager approval, and the manager
   expect(web.status()).toBe(400);
   await page.goto('/punch');
   await expect(page.getByRole('link', { name: 'Set up Face ID' })).toBeVisible();
-  await page.getByRole('button', { name: 'Punch with manager approval' }).click();
-  await expect(
-    page.getByText(/Checked in at \d\d:\d\d\. Because Face ID was not used, your manager will approve it\./),
-  ).toBeVisible();
+  await page.getByRole('button', { name: 'GPS only (no Face ID)' }).click();
+  await expect(page.getByText(/Checked in at \d\d:\d\d at your site \(GPS only\)\./)).toBeVisible();
   await ctx.close();
 
   const m = await browser.newPage();
   await login(m, 'rohan');
-  await m.goto('/approvals');
-  const row = m
-    .locator('section', { hasText: 'Punches to review' })
-    .locator('article', { hasText: 'Divya Rao' });
-  await expect(row.getByText('No Face ID')).toBeVisible();
-  await row.getByRole('button', { name: 'Approve' }).click();
-  await expect(m.locator('article', { hasText: 'Divya Rao' }).filter({ hasText: 'No Face ID' })).toHaveCount(
-    0,
-  );
+  await m.goto('/team');
+  await m
+    .locator('div', { hasText: 'Divya Rao' })
+    .getByRole('link', { name: /Vadodara branch/ })
+    .first()
+    .click();
+  await expect(m).toHaveURL(/\/team\/punches/);
+  const row = m.locator('tr', { hasText: 'Divya Rao' });
+  await expect(row.getByText('Vadodara branch')).toBeVisible();
+  await expect(row.getByRole('link', { name: /22\.307\d\d, 73\.181\d\d/ })).toBeVisible();
+  await expect(m.locator('.leaflet-container')).toBeVisible();
   await m.close();
 });
 
-test('a punch outside the work site is flagged for the manager', async ({ browser }) => {
+test('GPS only outside the site goes to the manager, who approves it', async ({ browser }) => {
   const ctx = await browser.newContext({
     geolocation: { latitude: 23.0675, longitude: 72.5714, accuracy: 20 },
     permissions: ['geolocation'],
@@ -82,7 +82,7 @@ test('a punch outside the work site is flagged for the manager', async ({ browse
   const page = await ctx.newPage();
   await login(page, 'ananya');
   await page.goto('/punch');
-  await page.getByRole('button', { name: 'Punch with manager approval' }).click();
+  await page.getByRole('button', { name: 'GPS only (no Face ID)' }).click();
   await expect(page.getByText(/Checked in at \d\d:\d\d\. .*manager/)).toBeVisible();
   await ctx.close();
 
@@ -91,6 +91,15 @@ test('a punch outside the work site is flagged for the manager', async ({ browse
   await m.goto('/team');
   const flagged = m.locator('section', { hasText: 'Outside the work area' });
   await expect(flagged.getByText('Ananya Iyer')).toBeVisible();
+  await m.goto('/approvals');
+  const row = m
+    .locator('section', { hasText: 'Punches to review' })
+    .locator('article', { hasText: 'Ananya Iyer' });
+  await expect(row.getByText('Outside site')).toBeVisible();
+  await row.getByRole('button', { name: 'Approve' }).click();
+  await expect(
+    m.locator('section', { hasText: 'Punches to review' }).locator('article', { hasText: 'Ananya Iyer' }),
+  ).toHaveCount(0);
   await m.close();
 });
 
@@ -102,7 +111,7 @@ test('weak GPS for site staff points to the office code', async ({ browser }) =>
   const page = await ctx.newPage();
   await login(page, 'pooja');
   await page.goto('/punch');
-  await page.getByRole('button', { name: 'Punch with manager approval' }).click();
+  await page.getByRole('button', { name: 'GPS only (no Face ID)' }).click();
   await expect(page.getByText(/only accurate to ±90 m/)).toBeVisible({ timeout: 25_000 });
   await page.getByRole('button', { name: 'Use office code' }).click();
   await expect(page.getByLabel('Office code')).toBeVisible();
@@ -170,7 +179,14 @@ test('approved correction turns an absent day present', async ({ page }) => {
   await logout(page);
   await login(page, 'kunal');
   await page.goto('/my/attendance');
-  await expect(page.locator('tr', { hasText: 'Forgot to punch out' }).getByText('Approved')).toBeVisible();
+  const row = page.locator('tr', { hasText: 'Forgot to punch out' });
+  await expect(row.getByText('Approved')).toBeVisible();
+  // Open the month the correction is for (it may be last month early in a month).
+  const when = (await row.locator('td').nth(1).textContent()) ?? '';
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const m = months.findIndex((x) => when.includes(x));
+  const y = when.match(/20\d\d/)?.[0] ?? String(new Date().getFullYear());
+  await page.goto(`/my/attendance?month=${y}-${String(m + 1).padStart(2, '0')}`);
   await page.getByText('Day-by-day details').click();
   await expect(page.locator('td', { hasText: 'Approved correction' }).first()).toBeVisible();
 });
@@ -317,9 +333,11 @@ test('HR sets a custom punch zone and the employee can punch there', async ({ br
   await login(page, 'kunal');
   await page.goto('/punch');
   await expect(page.getByText('Print vendor, Naroda')).toBeVisible();
-  // Kunal has not set up Face ID, so the punch goes to his manager; the zone is recorded.
-  await page.getByRole('button', { name: 'Punch with manager approval' }).click();
-  await expect(page.getByText(/Checked (in|out) at \d\d:\d\d\. Because Face ID was not used/)).toBeVisible();
+  // Kunal has not set up Face ID: GPS only inside his zone counts at once, and the zone is recorded.
+  await page.getByRole('button', { name: 'GPS only (no Face ID)' }).click();
+  await expect(
+    page.getByText(/Checked (in|out) at \d\d:\d\d at Print vendor, Naroda \(GPS only\)\./),
+  ).toBeVisible();
   await ctx.close();
 });
 
@@ -343,4 +361,24 @@ test('HR sees work sites, policies, the monthly summary with penalties, and the 
   await expect(page.getByText('Distance tracked')).toBeVisible();
   await page.getByRole('link', { name: 'Previous day' }).click();
   await expect(page.getByText(/Tracking paused \d+ min/).first()).toBeVisible();
+});
+
+test('leave can be applied for a past day, and the manager sees it is backdated', async ({ page }) => {
+  const d = new Date(Date.now() + 330 * 60_000 - 6 * 86_400_000);
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
+  const day = d.toISOString().slice(0, 10);
+  await login(page, 'arjun');
+  await page.goto('/my/leave');
+  await page.getByLabel('Type').selectOption('SL');
+  await page.getByLabel('From').fill(day);
+  await page.getByLabel('To').fill(day);
+  await page.getByLabel('Reason').fill('Fever, forgot to apply');
+  await page.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByText(/Request LR-\d+ sent/)).toBeVisible();
+  await logout(page);
+  await login(page, 'rohan');
+  await page.goto('/approvals');
+  await expect(
+    page.locator('article', { hasText: 'Fever, forgot to apply' }).getByText('Backdated'),
+  ).toBeVisible();
 });

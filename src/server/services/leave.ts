@@ -7,7 +7,8 @@ import { notifyLater } from './notify';
 import { rebuildAttendanceDay } from './attendance';
 import { canDecide, requirePermission, type CurrentUser } from '../rbac';
 import { ForbiddenError, NotFoundError, UserError } from '../errors';
-import { businessDate, eachDay, fmtDate, fromDbDate, toDbDate, type ISODate } from '@/lib/dates';
+import { addDays, businessDate, eachDay, fmtDate, fromDbDate, toDbDate, type ISODate } from '@/lib/dates';
+import { getSetting } from '../settings';
 import {
   APPLY_ERROR_TEXT,
   available,
@@ -76,6 +77,14 @@ export async function applyLeave(
   input: { type: string; from: ISODate; to: ISODate; reason: string },
 ) {
   const year = Number(input.from.slice(0, 4));
+  const { backdateDays } = await getSetting('leave');
+  const earliest = addDays(businessDate(), -backdateDays);
+  if (input.from < earliest)
+    throw new UserError(
+      backdateDays
+        ? `Leave can start at most ${backdateDays} days back (from ${earliest}). Ask HR for anything older.`
+        : 'Leave cannot start in the past.',
+    );
   if (input.to.slice(0, 4) !== input.from.slice(0, 4)) {
     throw new UserError('Leave cannot span two calendar years. Please split it into two requests.');
   }

@@ -142,12 +142,12 @@ export function PunchPanel({
       j.review === 'PENDING'
         ? `${did}. ${
             j.reviewReason === 'FACE_FAILED'
-              ? 'Because Face ID was not used, your manager will approve it.'
+              ? 'You were not at a work site and Face ID was not used, so your manager will approve it.'
               : j.reviewReason === 'SPOOF_SIGNAL'
                 ? 'Your location looked unusual, so your manager will check it.'
                 : 'You were outside your work site, so your manager will approve it.'
           }`
-        : `${did}${where}.`,
+        : `${did}${where}${body.method === 'GEO' ? ' (GPS only)' : ''}.`,
     );
     setPhase('done');
     try {
@@ -213,7 +213,7 @@ export function PunchPanel({
     }
   }
 
-  /** Last resort: location only, always sent to the manager. */
+  /** Fallback: GPS only. Counts at once inside a work site; elsewhere the manager approves it. */
   async function withApproval(skipConsent = false) {
     setMessage('');
     if (!consentRef.current && !skipConsent) {
@@ -249,7 +249,7 @@ export function PunchPanel({
         {faceFails >= 2 ? (
           <div className="mt-3 grid justify-items-center">
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => withApproval()}>
-              <UserCheck className="size-4" /> Punch with manager approval instead
+              <UserCheck className="size-4" /> Use GPS only instead
             </button>
           </div>
         ) : null}
@@ -425,7 +425,7 @@ export function PunchPanel({
                 disabled={busy}
                 onClick={() => withApproval()}
               >
-                <UserCheck className="size-4" /> Punch with manager approval
+                <UserCheck className="size-4" /> GPS only (no Face ID)
               </button>
             ) : null}
           </div>

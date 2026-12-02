@@ -5,6 +5,7 @@ import { rebuildAttendanceDay } from './attendance';
 import {
   getSetting,
   setSetting,
+  type LeaveSettings,
   type PunchSettings,
   type SitesSettings,
   type TrackingSettings,
@@ -85,7 +86,13 @@ export async function updateAnnouncement(
 
 export async function updatePunchSettings(
   user: CurrentUser,
-  v: { punch: PunchSettings; tracking: TrackingSettings; sites: SitesSettings; coordsDays: number },
+  v: {
+    punch: PunchSettings;
+    tracking: TrackingSettings;
+    sites: SitesSettings;
+    coordsDays: number;
+    leave: LeaveSettings;
+  },
 ) {
   requirePermission(user, 'settings.manage');
   const before = {
@@ -93,12 +100,14 @@ export async function updatePunchSettings(
     tracking: await getSetting('tracking'),
     sites: await getSetting('sites'),
     retention: await getSetting('retention'),
+    leave: await getSetting('leave'),
   };
   await db.$transaction(async (tx) => {
     await setSetting('punch', v.punch, tx);
     await setSetting('tracking', v.tracking, tx);
     await setSetting('sites', v.sites, tx);
     await setSetting('retention', { coordsDays: v.coordsDays }, tx);
+    await setSetting('leave', v.leave, tx);
     await writeAudit(tx, user, 'settings.punch', 'Setting', 'punch', {
       before,
       after: {

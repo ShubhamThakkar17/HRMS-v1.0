@@ -81,6 +81,7 @@ export async function punchSettingsAction(_: ActionState, fd: FormData) {
         stopMinutes: z.coerce.number().int().min(5).max(120),
         defaultRadiusM: z.coerce.number().int().min(25).max(5000),
         coordsDays: z.coerce.number().int().min(7).max(3650),
+        backdateDays: z.coerce.number().int().min(0).max(90),
       })
       .parse(formObject(fd));
     const challenges = z
@@ -100,6 +101,7 @@ export async function punchSettingsAction(_: ActionState, fd: FormData) {
       tracking: { intervalMin: v.intervalMin, retentionDays: v.retentionDays, stopMinutes: v.stopMinutes },
       sites: { defaultRadiusM: v.defaultRadiusM },
       coordsDays: v.coordsDays,
+      leave: { backdateDays: v.backdateDays },
     });
     return 'Settings saved.';
   });

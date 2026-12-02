@@ -13,7 +13,7 @@ import { requireUser } from '@/server/current-user';
 import { approvalsInbox } from '@/server/services/approvals';
 import { decideAction, reimburseAction } from '@/server/actions/requests';
 import { canSeeApprovals } from '@/lib/permissions';
-import { fmtDate, fmtShort, fromDbDate, istTime } from '@/lib/dates';
+import { businessDate, fmtDate, fmtShort, fromDbDate, istTime } from '@/lib/dates';
 import { fmtDistance } from '@/lib/geo';
 import { METHOD_LABEL } from '@/lib/attendance-rules';
 import { SPOOF_LABEL } from '@/lib/spoof';
@@ -87,6 +87,7 @@ export default async function Approvals() {
   const user = await requireUser();
   if (!canSeeApprovals(user.permissions)) redirect('/');
   const inbox = await approvalsInbox(user);
+  const today = businessDate();
   const scope = user.permissions.has('leave.approve_all') ? 'everyone' : 'your direct reports';
   const decides = user.permissions.has('approve.team') || user.permissions.has('leave.approve_all');
   return (
@@ -153,7 +154,15 @@ export default async function Approvals() {
               kind={l.type}
               icon={<CalendarHeart />}
               title={`${fmtShort(fromDbDate(l.from))}${l.from.getTime() !== l.to.getTime() ? ` – ${fmtDate(fromDbDate(l.to))}` : ''} · ${l.days} day${l.days === 1 ? '' : 's'}`}
-              detail={l.code}
+              detail={
+                fromDbDate(l.from) < today ? (
+                  <>
+                    {l.code} · <span className="text-warn">Backdated</span>
+                  </>
+                ) : (
+                  l.code
+                )
+              }
               note={l.reason}
               actions={<DecideButtons action={decideAction} kind="leave" id={l.id} />}
             />

@@ -2,7 +2,8 @@ import { requireUser } from '@/server/current-user';
 import { db } from '@/server/db';
 import { balancesFor } from '@/server/services/leave';
 import { applyLeaveAction, cancelLeaveAction } from '@/server/actions/requests';
-import { businessDate, fmtDate, fromDbDate } from '@/lib/dates';
+import { addDays, businessDate, fmtDate, fromDbDate } from '@/lib/dates';
+import { getSetting } from '@/server/settings';
 import { ActionButton, ActionForm, Submit } from '@/components/forms';
 import { Card, Kpi, Kpis, PageHead, Stack, StatusPill, Table } from '@/components/ui';
 
@@ -19,6 +20,8 @@ export default async function MyLeave() {
     }),
   ]);
   const today = businessDate();
+  const { backdateDays } = await getSetting('leave');
+  const earliest = addDays(today, -backdateDays);
   return (
     <Stack>
       <PageHead
@@ -52,18 +55,24 @@ export default async function MyLeave() {
           </label>
           <label className="field">
             From
-            <input type="date" name="from" min={today} defaultValue={today} required />
+            <input type="date" name="from" min={earliest} defaultValue={today} required />
           </label>
           <label className="field">
             To
-            <input type="date" name="to" min={today} defaultValue={today} required />
+            <input type="date" name="to" min={earliest} defaultValue={today} required />
           </label>
           <label className="field col-span-full">
             Reason
             <input name="reason" required minLength={3} maxLength={500} />
           </label>
-          <div>
+          <div className="col-span-full flex flex-wrap items-center gap-3">
             <Submit>Send request</Submit>
+            {backdateDays ? (
+              <span className="text-[13px] text-muted">
+                Missed a day? You can apply for up to {backdateDays} days back; your manager approves it and
+                the attendance is corrected.
+              </span>
+            ) : null}
           </div>
         </ActionForm>
       </Card>

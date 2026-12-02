@@ -16,7 +16,8 @@ export const LOCATION_CONSENT_VERSION = 'location-v2-2026-11';
  * Punch methods (v3):
  *  - FACE  "Smart Punch": on-device face match + liveness, with GPS in the same flow (default)
  *  - KIOSK office code / QR: fallback when GPS is poor indoors
- *  - GEO   only as "punch with manager approval" after Face ID failed (always reviewed)
+ *  - GEO   "GPS only" when Face ID cannot be used: counts straight away inside an assigned site;
+ *          outside a site (or with a spoofing signal) it goes to the manager
  * Web check-in was retired: a button with no location or IP check proves nothing.
  */
 export interface PunchRequest {
@@ -25,7 +26,7 @@ export interface PunchRequest {
   descriptor?: number[] | null;
   code?: string | null;
   locationConsent?: boolean;
-  /** GEO only: Face ID failed on this device, so a manager must approve the punch. */
+  /** GEO only: Face ID could not be used on this device. */
   faceFailed?: boolean;
   liveness?: { challenge: string; live: number | null; real: number | null; ms: number } | null;
   deviceInfo?: string | null;
@@ -161,14 +162,15 @@ export async function handlePunch(user: CurrentUser, req: PunchRequest) {
       });
     }
     case 'GEO': {
-      // Only used when Face ID could not be completed: always goes to the manager.
-      if (!req.faceFailed)
-        throw new UserError('Use Smart Punch. A location-only punch needs manager approval.');
+      if (!req.faceFailed) throw new UserError('Use Smart Punch, or GPS only if Face ID does not work.');
       const where = await geo();
+      // Inside an assigned site with a clean fix: counts at once. Otherwise the manager decides.
+      const reviewReason =
+        where.reviewReason ?? (where.fields.inside ? null : ('FACE_FAILED' as PunchInput['reviewReason']));
       return recordPunch(user, {
         method: 'GEO',
         ...where.fields,
-        reviewReason: 'FACE_FAILED',
+        reviewReason,
         deviceInfo: req.deviceInfo,
       });
     }

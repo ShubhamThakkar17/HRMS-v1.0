@@ -397,8 +397,8 @@ describe('per-employee geofencing', () => {
       zoneName: 'Client site',
       officeId: null,
       flag: null,
-      review: 'PENDING',
-      reviewReason: 'FACE_FAILED',
+      review: 'NONE',
+      reviewReason: null,
     });
     expect(r.day?.remote).toBe(false);
   });
@@ -472,11 +472,11 @@ describe('v3: Smart Punch rules', () => {
     const { handlePunch } = await import('@/server/services/punch');
     await expect(handlePunch(await asUser(c.A.id), { method: 'WEB' })).rejects.toThrow(/retired/);
   });
-  it('a location-only punch needs the Face ID fallback and always goes to the manager', async () => {
+  it('GPS only (no Face ID) counts at once inside a site and goes to the manager outside', async () => {
     const { handlePunch } = await import('@/server/services/punch');
     const asha = await asUser(c.A.id);
     await expect(handlePunch(asha, { method: 'GEO', location: atHo, locationConsent: true })).rejects.toThrow(
-      /manager approval/,
+      /GPS only/,
     );
     const r = await handlePunch(asha, {
       method: 'GEO',
@@ -484,7 +484,17 @@ describe('v3: Smart Punch rules', () => {
       location: atHo,
       locationConsent: true,
     });
-    expect(r.punch).toMatchObject({ review: 'PENDING', reviewReason: 'FACE_FAILED', inside: true });
+    expect(r.punch).toMatchObject({ review: 'NONE', reviewReason: null, inside: true, method: 'GEO' });
+    const far = { lat: 23.0675, lng: 72.5714, accuracyM: 20 };
+    const bharat = await asUser(c.B.id);
+    await db.employee.update({ where: { id: c.B.id }, data: { geoRule: 'ASSIGNED_SITES' } });
+    const r2 = await handlePunch(bharat, {
+      method: 'GEO',
+      faceFailed: true,
+      location: far,
+      locationConsent: true,
+    });
+    expect(r2.punch).toMatchObject({ review: 'PENDING', reviewReason: 'FACE_FAILED', inside: false });
   });
   it('poor GPS for site staff asks for the office code', async () => {
     const { handlePunch } = await import('@/server/services/punch');
@@ -605,5 +615,25 @@ describe('v3: live tracking', () => {
     expect(team).toHaveLength(1);
     expect(team[0]).toMatchObject({ onDuty: true, last: { battery: 80 } });
     await expect(liveTeam(await asUser(c.B.id))).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
+describe('leave backdating', () => {
+  it('allows past dates within the configured window only', async () => {
+    const { setSetting } = await import('@/server/settings');
+    const asha = await asUser(c.A.id);
+    const d = weekday(addDays(businessDate(), -10), -1);
+    const old = weekday(addDays(businessDate(), -45), -1);
+    if (d.slice(0, 4) === businessDate().slice(0, 4)) {
+      const r = await applyLeave(asha, { type: 'CL', from: d, to: d, reason: 'Was unwell' });
+      expect(r.days).toBe(1);
+    }
+    await expect(applyLeave(asha, { type: 'CL', from: old, to: old, reason: 'Long ago' })).rejects.toThrow(
+      /at most 30 days back/,
+    );
+    await setSetting('leave', { backdateDays: 0 });
+    await expect(applyLeave(asha, { type: 'CL', from: d, to: d, reason: 'x again' })).rejects.toThrow(
+      /cannot start in the past/,
+    );
   });
 });

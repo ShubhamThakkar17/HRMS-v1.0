@@ -39,11 +39,12 @@ function Num({
 export default async function Settings() {
   const user = await requireUser();
   if (!user.permissions.has('settings.manage')) redirect('/');
-  const [punch, tracking, sites, retention] = await Promise.all([
+  const [punch, tracking, sites, retention, leave] = await Promise.all([
     getSetting('punch'),
     getSetting('tracking'),
     getSetting('sites'),
     getSetting('retention'),
+    getSetting('leave'),
   ]);
   return (
     <Stack>
@@ -176,6 +177,14 @@ export default async function Settings() {
               value={retention.coordsDays}
               min={7}
               max={3650}
+            />
+            <Num
+              name="backdateDays"
+              label="Leave can start up to (days back)"
+              value={leave.backdateDays}
+              min={0}
+              max={90}
+              help="0 turns backdated leave off."
             />
           </div>
         </Card>

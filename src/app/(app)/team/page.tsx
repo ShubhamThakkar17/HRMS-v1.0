@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { CalendarHeart, ClipboardCheck, MapPinOff, Users } from 'lucide-react';
+import { CalendarHeart, ClipboardCheck, MapPin, MapPinOff, Users } from 'lucide-react';
 import { requireUser } from '@/server/current-user';
 import { db } from '@/server/db';
 import { statusOn } from '@/server/services/attendance';
@@ -22,7 +22,7 @@ export default async function Team() {
     include: { office: true },
   });
   const ids = team.map((t) => t.id);
-  const [status, flagged, pending, onLeaveSoon] = await Promise.all([
+  const [status, flagged, pending, onLeaveSoon, todayIns] = await Promise.all([
     statusOn(ids, today),
     db.punch.findMany({
       where: {
@@ -49,7 +49,27 @@ export default async function Team() {
       include: { employee: true },
       orderBy: { from: 'asc' },
     }),
+    db.punch.findMany({
+      where: { employeeId: { in: ids }, businessDate: toDbDate(today), direction: 'IN' },
+      select: {
+        employeeId: true,
+        method: true,
+        zoneName: true,
+        distanceM: true,
+        inside: true,
+        office: { select: { name: true } },
+      },
+    }),
   ]);
+  const where = new Map(
+    todayIns.map((p) => [
+      p.employeeId,
+      p.method === 'KIOSK'
+        ? `Office code at ${p.office?.name ?? 'the office'}`
+        : (p.office?.name ?? p.zoneName ?? `${fmtDistance(p.distanceM)} from the nearest site`) +
+          (p.inside === false ? ' (outside)' : ''),
+    ]),
+  );
   const vals = [...status.values()];
   const count = (f: (s: (typeof vals)[number]) => boolean) => vals.filter(f).length;
   const seg = [
@@ -78,6 +98,9 @@ export default async function Team() {
                 <ClipboardCheck className="size-4" /> {waiting} to approve
               </Link>
             ) : null}
+            <Link className="btn btn-ghost" href="/team/punches">
+              Punch locations
+            </Link>
             <Link className="btn btn-ghost" href="/team/attendance">
               Month view
             </Link>
@@ -105,6 +128,15 @@ export default async function Team() {
                             ? `In ${istTime(r.firstIn)} · ${METHOD_LABEL[r.inMethod ?? ''] ?? ''}${r.lastOut ? ` · out ${istTime(r.lastOut)}` : ''}`
                             : t.title}
                         </div>
+                        {r?.firstIn ? (
+                          <Link
+                            className="block truncate text-xs"
+                            href={`/team/punches?date=${today}&employee=${t.id}`}
+                          >
+                            <MapPin className="mr-0.5 inline size-3" />
+                            {where.get(t.id) ?? 'See location'}
+                          </Link>
+                        ) : null}
                       </div>
                       {s ? (
                         <DayPill
@@ -142,7 +174,12 @@ export default async function Team() {
                         <b>{p.employee.name}</b> · {fmtShort(fromDbDate(p.businessDate))} {istTime(p.at)} ·{' '}
                         {p.direction === 'IN' ? 'in' : 'out'}
                       </span>
-                      <span className="chip shrink-0 bg-white text-bad">{fmtDistance(p.distanceM)} away</span>
+                      <Link
+                        className="chip shrink-0 bg-white text-bad"
+                        href={`/team/punches?date=${fromDbDate(p.businessDate)}&employee=${p.employeeId}`}
+                      >
+                        {fmtDistance(p.distanceM)} away · map
+                      </Link>
                     </li>
                   ))}
                 </ul>
