@@ -16,6 +16,7 @@ import {
 import { signOutAction, switchRoleAction } from '@/server/actions/auth';
 import type { NavItem } from '@/lib/permissions';
 import { NAV_ICON } from './nav-icons';
+import { Logo } from './logo';
 
 type User = { name: string; title: string; code: string; activeRole: string; roles: string[] };
 
@@ -153,14 +154,9 @@ function UserBox({ user }: { user: User }) {
 }
 
 const Brand = () => (
-  <div className="flex items-center gap-2.5">
-    <div className="grid size-9 place-items-center rounded-xl bg-white text-[13px] font-black tracking-tight text-brand shadow-sm">
-      ST
-    </div>
-    <div className="leading-tight">
-      <div className="text-[13px] font-bold tracking-[0.16em]">SILVER TOUCH</div>
-      <div className="text-[12px] text-white/60">People & attendance</div>
-    </div>
+  <div className="grid gap-1 leading-tight">
+    <Logo tone="white" className="h-[26px] w-auto" />
+    <div className="pl-[1px] text-[11px] tracking-[0.12em] text-white/60 uppercase">People & attendance</div>
   </div>
 );
 

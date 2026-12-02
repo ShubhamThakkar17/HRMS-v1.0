@@ -4,6 +4,7 @@ import { getCurrentUser } from '@/server/current-user';
 import { demoLoginEnabled } from '@/server/auth';
 import { db } from '@/server/db';
 import { LoginForms } from './login-forms';
+import { Logo } from '@/components/logo';
 
 export const metadata = { title: 'Sign in' };
 
@@ -44,14 +45,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <section className="relative hidden overflow-hidden bg-gradient-to-br from-brand via-brand to-brand-deep p-12 text-white lg:flex lg:flex-col lg:justify-between">
         <div className="pointer-events-none absolute -top-24 -left-24 size-96 animate-[sweep_14s_ease-in-out_infinite] rounded-full bg-brand-glow/25 blur-3xl" />
         <div className="pointer-events-none absolute -right-20 bottom-10 size-80 animate-[sweep_18s_ease-in-out_infinite_reverse] rounded-full bg-white/10 blur-3xl" />
-        <div className="relative flex items-center gap-3">
-          <div className="grid size-11 place-items-center rounded-2xl bg-white text-sm font-black text-brand">
-            ST
-          </div>
-          <div>
-            <div className="text-sm font-bold tracking-[0.18em]">SILVER TOUCH</div>
-            <div className="text-sm text-white/65">People & attendance</div>
-          </div>
+        <div className="relative grid gap-1.5">
+          <Logo tone="white" className="h-10 w-auto" />
+          <div className="text-xs tracking-[0.14em] text-white/65 uppercase">People & attendance</div>
         </div>
         <div className="rise relative grid max-w-md gap-6">
           <h1 className="!text-[40px] leading-[1.1] !font-semibold">Work days, made simple.</h1>
@@ -66,18 +62,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             ))}
           </ul>
         </div>
-        <p className="relative text-sm text-white/55">© Silver Touch Technologies</p>
+        <p className="relative text-sm text-white/55">© Silver Touch group</p>
       </section>
       <section className="grid place-items-center p-5 sm:p-8">
         <div className="anim-rise w-full max-w-[440px]">
-          <div className="mb-6 flex items-center gap-3 lg:hidden">
-            <div className="grid size-11 place-items-center rounded-2xl bg-brand text-sm font-black text-white">
-              ST
-            </div>
-            <div>
-              <div className="text-sm font-bold tracking-[0.18em] text-brand">SILVER TOUCH</div>
-              <div className="text-sm text-muted">People & attendance</div>
-            </div>
+          <div className="mb-6 grid gap-1.5 lg:hidden">
+            <Logo tone="colour" className="h-9 w-auto" />
+            <div className="text-xs tracking-[0.14em] text-muted uppercase">People & attendance</div>
           </div>
           <LoginForms
             google={!!process.env.AUTH_GOOGLE_ID}

@@ -1,5 +1,6 @@
 import { kioskDisplay } from '@/server/services/kiosk';
 import { KioskCode } from './kiosk-code';
+import { Logo } from '@/components/logo';
 
 export const metadata = { title: 'Office kiosk' };
 export const dynamic = 'force-dynamic';
@@ -18,7 +19,7 @@ export default async function KioskPage({
     <div className="grid min-h-screen place-items-center bg-[#0b2e25] p-6 text-center text-white">
       {d ? (
         <div className="grid justify-items-center gap-3.5">
-          <div className="text-[15px] font-bold tracking-[0.18em]">SILVER TOUCH</div>
+          <Logo tone="white" className="h-12 w-auto" />
           <div className="opacity-80">
             {d.office.name} · {d.name}
           </div>

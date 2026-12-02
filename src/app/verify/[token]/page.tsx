@@ -1,5 +1,6 @@
 import { BadgeCheck, ShieldX } from 'lucide-react';
 import { verifyCard } from '@/server/services/id-cards';
+import { Logo } from '@/components/logo';
 
 export const metadata = { title: 'ID card check', robots: { index: false } };
 export const dynamic = 'force-dynamic';
@@ -12,9 +13,12 @@ export default async function VerifyCard({ params }: { params: Promise<{ token: 
   return (
     <div className="grid min-h-screen place-items-center bg-surface-2 p-4">
       <div className="card grid w-full max-w-sm justify-items-center gap-3 text-center">
-        <div className="text-[13px] font-bold tracking-[0.18em] text-brand">
-          {e?.entity?.shortName?.toUpperCase() ?? 'SILVER TOUCH'}
-        </div>
+        <Logo tone="colour" className="h-8 w-auto" />
+        {e?.entity?.shortName && e.entity.shortName !== 'Silver Touch' ? (
+          <div className="text-[13px] font-semibold tracking-[0.12em] text-brand uppercase">
+            {e.entity.shortName}
+          </div>
+        ) : null}
         {e?.photoKey && valid ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img

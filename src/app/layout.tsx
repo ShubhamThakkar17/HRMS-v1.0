@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   description: 'People, attendance, leave and expenses for Silver Touch.',
   applicationName: 'Silver Touch HRMS',
   appleWebApp: { capable: true, title: 'ST HRMS', statusBarStyle: 'default' },
-  icons: { icon: '/icon.svg', apple: '/icon-192.png' },
+  icons: { icon: '/icon.svg', apple: '/apple-touch-icon.png' },
 };
 
 export const viewport: Viewport = {

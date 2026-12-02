@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Logo } from '@/components/logo';
 
 export const metadata = { title: 'Privacy notice' };
 
@@ -6,7 +7,7 @@ export default function Privacy() {
   return (
     <div className="mx-auto grid max-w-3xl gap-5 px-4 py-10">
       <div>
-        <div className="text-[15px] font-bold tracking-[0.18em] text-brand">SILVER TOUCH</div>
+        <Logo tone="colour" className="h-9 w-auto" />
         <h1 className="mt-2">HRMS privacy notice</h1>
         <p className="mt-1 text-muted">
           Version location-v2 / face-v2 / tracking-v1, November 2026. Written with India’s Digital Personal
