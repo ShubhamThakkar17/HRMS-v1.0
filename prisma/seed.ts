@@ -255,38 +255,42 @@ async function main() {
   const r = rng(fnv(`silver-touch-${t.slice(0, 7)}`));
   console.log(`Seeding sample company for ${t} (IST)…`);
 
-  // Wipe in dependency order.
-  await db.$transaction([
-    db.auditLog.deleteMany(),
-    db.rateEvent.deleteMany(),
-    db.locationPing.deleteMany(),
-    db.attendancePenalty.deleteMany(),
-    db.penaltyRule.deleteMany(),
-    db.employeeSite.deleteMany(),
-    db.verificationCode.deleteMany(),
-    db.punch.deleteMany(),
-    db.attendanceDay.deleteMany(),
-    db.leaveBalance.deleteMany(),
-    db.leaveRequest.deleteMany(),
-    db.regularisation.deleteMany(),
-    db.expenseClaim.deleteMany(),
-    db.expenseReport.deleteMany(),
-    db.assetRequest.deleteMany(),
-    db.assetAssignment.deleteMany(),
-    db.asset.deleteMany(),
-    db.announcement.deleteMany(),
-    db.faceTemplate.deleteMany(),
-    db.consentRecord.deleteMany(),
-    db.kioskDevice.deleteMany(),
-    db.employeeRole.deleteMany(),
-    db.employee.deleteMany(),
-    db.role.deleteMany(),
-    db.holiday.deleteMany(),
-    db.office.deleteMany(),
-    db.shiftPolicy.deleteMany(),
-    db.leaveType.deleteMany(),
-    db.setting.deleteMany(),
-  ]);
+  // Wipe in dependency order (one transaction, so a failure leaves the old data in place).
+  await db.$transaction(
+    async (tx) => {
+      await tx.auditLog.deleteMany();
+      await tx.rateEvent.deleteMany();
+      await tx.locationPing.deleteMany();
+      await tx.attendancePenalty.deleteMany();
+      await tx.penaltyRule.deleteMany();
+      await tx.employeeSite.deleteMany();
+      await tx.verificationCode.deleteMany();
+      await tx.punch.deleteMany();
+      await tx.attendanceDay.deleteMany();
+      await tx.leaveBalance.deleteMany();
+      await tx.leaveRequest.deleteMany();
+      await tx.regularisation.deleteMany();
+      await tx.expenseClaim.deleteMany();
+      await tx.expenseReport.deleteMany();
+      await tx.assetRequest.deleteMany();
+      await tx.assetAssignment.deleteMany();
+      await tx.asset.deleteMany();
+      await tx.announcement.deleteMany();
+      await tx.faceTemplate.deleteMany();
+      await tx.consentRecord.deleteMany();
+      await tx.kioskDevice.deleteMany();
+      await tx.employeeRole.deleteMany();
+      await tx.employee.deleteMany();
+      await tx.role.deleteMany();
+      await tx.holiday.deleteMany();
+      await tx.office.deleteMany();
+      await tx.shiftPolicy.deleteMany();
+      await tx.leaveType.deleteMany();
+      await tx.setting.deleteMany();
+    },
+    // The database may be far from the build machine: allow time for many round trips.
+    { timeout: 120_000, maxWait: 30_000 },
+  );
 
   const roles = new Map<string, string>();
   for (const [i, name] of ROLE_ORDER.entries()) {
