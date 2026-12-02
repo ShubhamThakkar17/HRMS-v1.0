@@ -106,29 +106,35 @@ enum ConsentKind {
 }
 
 model Employee {
-  id            String         @id @default(cuid())
-  code          String         @unique
-  name          String
-  email         String         @unique
-  phone         String?
-  dept          String
-  title         String
-  managerId     String?
-  manager       Employee?      @relation("Reports", fields: [managerId], references: [id])
-  reports       Employee[]     @relation("Reports")
-  joinedOn      DateTime       @db.Date
-  status        EmployeeStatus @default(ACTIVE)
-  workMode      WorkMode       @default(OFFICE)
-  officeId      String?
-  office        Office?        @relation(fields: [officeId], references: [id])
-  ctcPaise      BigInt         @default(0)
-  geoRule       GeoRule        @default(ASSIGNED_SITES)
-  geoStrict     Boolean        @default(false) // true: refuse punches outside allowed sites instead of flagging
-  fieldStaff    Boolean        @default(false) // field mode: punch anywhere, live location shared while on duty
-  shiftPolicyId String?
-  shiftPolicy   ShiftPolicy?   @relation(fields: [shiftPolicyId], references: [id])
-  createdAt     DateTime       @default(now()) @db.Timestamptz
-  updatedAt     DateTime       @updatedAt @db.Timestamptz
+  id                 String         @id @default(cuid())
+  code               String         @unique
+  name               String
+  email              String         @unique
+  phone              String?
+  dept               String
+  title              String
+  managerId          String?
+  manager            Employee?      @relation("Reports", fields: [managerId], references: [id])
+  reports            Employee[]     @relation("Reports")
+  joinedOn           DateTime       @db.Date
+  status             EmployeeStatus @default(ACTIVE)
+  workMode           WorkMode       @default(OFFICE)
+  officeId           String?
+  office             Office?        @relation(fields: [officeId], references: [id])
+  ctcPaise           BigInt         @default(0)
+  geoRule            GeoRule        @default(ASSIGNED_SITES)
+  geoStrict          Boolean        @default(false) // true: refuse punches outside allowed sites instead of flagging
+  fieldStaff         Boolean        @default(false) // field mode: punch anywhere, live location shared while on duty
+  shiftPolicyId      String?
+  shiftPolicy        ShiftPolicy?   @relation(fields: [shiftPolicyId], references: [id])
+  entityId           String? // legal entity that employs (and pays) this person
+  entity             LegalEntity?   @relation(fields: [entityId], references: [id])
+  /// scrypt hash of a personal password (issued by HR as a temporary password, changed at first sign-in)
+  passwordHash       String?
+  mustChangePassword Boolean        @default(false)
+  passwordSetAt      DateTime?      @db.Timestamptz
+  createdAt          DateTime       @default(now()) @db.Timestamptz
+  updatedAt          DateTime       @updatedAt @db.Timestamptz
 
   roles          EmployeeRole[]
   punches        Punch[]
@@ -191,6 +197,24 @@ model Office {
   holidays    Holiday[]
   kiosks      KioskDevice[]
   punches     Punch[]
+}
+
+/// A company in the group (each payslip carries its employer's legal name).
+model LegalEntity {
+  id        String     @id @default(cuid())
+  code      String     @unique
+  name      String     @unique // legal name, e.g. "Silver Touch Green Pvt Ltd"
+  shortName String // e.g. "Silver Touch Green"
+  address   String?
+  state     String     @default("Gujarat")
+  pan       String?
+  tan       String?
+  gstin     String?
+  pfCode    String?
+  esiCode   String?
+  ptRegNo   String?
+  active    Boolean    @default(true)
+  employees Employee[]
 }
 
 /// Which work sites an employee may punch at (in addition to their home site).

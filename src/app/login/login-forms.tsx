@@ -4,6 +4,7 @@ import { Mail } from 'lucide-react';
 import {
   demoSignInAction,
   googleSignInAction,
+  passwordSignInAction,
   requestCodeAction,
   verifyCodeAction,
 } from '@/server/actions/auth';
@@ -54,6 +55,8 @@ export function LoginForms({
   const [codeState, requestCode] = useActionState(requestCodeAction, null);
   const [verifyState, verify] = useActionState(verifyCodeAction, null);
   const [demoState, demoSignIn] = useActionState(demoSignInAction, null);
+  const [pwState, pwSignIn] = useActionState(passwordSignInAction, null);
+  const [useCode, setUseCode] = useState(false);
   const [demoEmail, setDemoEmail] = useState('');
   const sentTo = codeState?.ok ? (codeState.data as { email: string }).email : null;
 
@@ -76,39 +79,78 @@ export function LoginForms({
         </form>
       ) : null}
 
-      {!sentTo ? (
-        <form action={requestCode} className="grid gap-3">
+      {!useCode ? (
+        <form action={pwSignIn} className="grid gap-3">
           <label className="field">
             Work email
             <input name="email" type="email" autoComplete="username" required placeholder="you@company.com" />
           </label>
-          <Submit className="btn w-full" pendingText="Sending…">
-            <Mail className="size-4" /> Email me a sign-in code
-          </Submit>
-          <Status state={codeState} />
-        </form>
-      ) : (
-        <form action={verify} className="anim-rise grid gap-3">
-          <p className="text-sm text-muted">{codeState?.message}</p>
-          <input type="hidden" name="email" value={sentTo} />
           <label className="field">
-            6-digit code
-            <input
-              name="code"
-              inputMode="numeric"
-              pattern="\d{6}"
-              maxLength={6}
-              autoComplete="one-time-code"
-              required
-              autoFocus
-              className="text-center font-mono !text-2xl tracking-[0.4em]"
-            />
+            Password
+            <input name="password" type="password" autoComplete="current-password" required />
           </label>
-          <Submit className="btn w-full" pendingText="Checking…">
+          <Submit className="btn w-full" pendingText="Signing in…">
             Sign in
           </Submit>
-          <Status state={verifyState} />
+          <Status state={pwState} />
+          <button type="button" className="text-left text-[13px] text-brand" onClick={() => setUseCode(true)}>
+            <Mail className="mr-1 inline size-3.5" />
+            Email me a sign-in code instead
+          </button>
+          <p className="text-xs text-muted">
+            New here? HR gives you a temporary password; you choose your own at first sign-in.
+          </p>
         </form>
+      ) : (
+        <div className="grid gap-3">
+          {!sentTo ? (
+            <form action={requestCode} className="grid gap-3">
+              <label className="field">
+                Work email
+                <input
+                  name="email"
+                  type="email"
+                  autoComplete="username"
+                  required
+                  placeholder="you@company.com"
+                />
+              </label>
+              <Submit className="btn w-full" pendingText="Sending…">
+                <Mail className="size-4" /> Email me a sign-in code
+              </Submit>
+              <Status state={codeState} />
+            </form>
+          ) : (
+            <form action={verify} className="anim-rise grid gap-3">
+              <p className="text-sm text-muted">{codeState?.message}</p>
+              <input type="hidden" name="email" value={sentTo} />
+              <label className="field">
+                6-digit code
+                <input
+                  name="code"
+                  inputMode="numeric"
+                  pattern="\d{6}"
+                  maxLength={6}
+                  autoComplete="one-time-code"
+                  required
+                  autoFocus
+                  className="text-center font-mono !text-2xl tracking-[0.4em]"
+                />
+              </label>
+              <Submit className="btn w-full" pendingText="Checking…">
+                Sign in
+              </Submit>
+              <Status state={verifyState} />
+            </form>
+          )}
+          <button
+            type="button"
+            className="text-left text-[13px] text-brand"
+            onClick={() => setUseCode(false)}
+          >
+            Use my password instead
+          </button>
+        </div>
       )}
 
       {demo ? (

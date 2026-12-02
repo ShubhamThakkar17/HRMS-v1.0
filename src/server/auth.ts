@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { db } from './db';
 import { rateLimit } from './ratelimit';
 import { verifyEmailCode } from './services/otp';
+import { verifyPassword } from './passwords';
 
 export const DEMO_PASSWORD = 'demo123';
 export function demoLoginEnabled(): boolean {
@@ -52,6 +53,25 @@ providers.push(
     },
   }),
 );
+providers.push(
+  Credentials({
+    id: 'password',
+    name: 'Password',
+    credentials: { email: {}, password: {} },
+    async authorize(raw) {
+      const p = z.object({ email: z.string().email(), password: z.string().min(1).max(200) }).safeParse(raw);
+      if (!p.success) throw new BadCode();
+      const email = p.data.email.toLowerCase().trim();
+      if (!(await rateLimit(`signin:${email}`, 10, 15 * 60_000))) throw new RateLimited();
+      const e = await activeEmployeeByEmail(email);
+      const ok = await verifyPassword(p.data.password, e?.passwordHash);
+      if (!e || !ok) throw new BadCode();
+      return { id: e.id, email: e.email, name: e.name };
+    },
+  }),
+);
+/** The shared demo password only ever works for invented @demo.example profiles, never for real people. */
+export const DEMO_DOMAIN = '@demo.example';
 if (demoLoginEnabled()) {
   providers.push(
     Credentials({
@@ -61,6 +81,7 @@ if (demoLoginEnabled()) {
       async authorize(raw) {
         const p = z.object({ email: z.string().email(), password: z.string() }).safeParse(raw);
         if (!p.success || p.data.password !== DEMO_PASSWORD) throw new BadCode();
+        if (!p.data.email.toLowerCase().trim().endsWith(DEMO_DOMAIN)) throw new BadCode();
         if (!(await rateLimit(`signin:${p.data.email.toLowerCase()}`, 20, 15 * 60_000)))
           throw new RateLimited();
         const e = await activeEmployeeByEmail(p.data.email);

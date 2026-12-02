@@ -15,6 +15,7 @@ import { EmployeeForm } from '@/components/employee-form';
 import { ActionButton, ActionForm, Submit } from '@/components/forms';
 import { AuditDetail } from '@/components/audit-detail';
 import { GeofenceEditor } from '@/components/geofence-editor';
+import { TempPassword } from '@/components/temp-password';
 import { MapPinned } from 'lucide-react';
 import { Card, Facts, PageHead, Stack, StatusPill, Table, Two } from '@/components/ui';
 
@@ -31,6 +32,7 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
       sites: { select: { officeId: true } },
       manager: true,
       office: true,
+      entity: true,
       roles: { include: { role: true } },
       faceTemplate: { select: { consentAt: true } },
     },
@@ -38,7 +40,7 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
   if (!e) notFound();
   const canEdit = user.permissions.has('emp.edit');
   const canRoles = user.permissions.has('emp.roles');
-  const [managers, offices, depts, roles, balances, history, policies] = await Promise.all([
+  const [managers, offices, depts, roles, balances, history, policies, entities] = await Promise.all([
     db.employee.findMany({
       where: { status: 'ACTIVE' },
       orderBy: { name: 'asc' },
@@ -57,6 +59,11 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
         })
       : Promise.resolve([]),
     db.shiftPolicy.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, isDefault: true } }),
+    db.legalEntity.findMany({
+      where: { active: true },
+      orderBy: { code: 'asc' },
+      select: { id: true, shortName: true },
+    }),
   ]);
   const held = new Set(e.roles.map((r) => r.roleId));
   return (
@@ -98,6 +105,7 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
             values={{ ...e, ctcPaise: Number(e.ctcPaise) }}
             managers={managers}
             offices={offices}
+            entities={entities}
             depts={depts.map((d) => d.dept)}
             submit="Save changes"
           />
@@ -112,6 +120,7 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
               ['Joined', fmtDate(fromDbDate(e.joinedOn))],
               ['Work mode', e.workMode],
               ['Office', e.office?.name ?? '—'],
+              ['Company', e.entity?.shortName ?? '—'],
               ...(user.permissions.has('payroll.view')
                 ? ([['Annual CTC', formatINR(e.ctcPaise)]] as [string, string][])
                 : []),
@@ -203,6 +212,11 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
               />
             ) : null}
           </div>
+          {canEdit && e.status === 'ACTIVE' ? (
+            <div className="mt-3 border-t border-line pt-3">
+              <TempPassword employeeId={e.id} name={e.name} hasPassword={!!e.passwordHash} />
+            </div>
+          ) : null}
         </Card>
       </Two>
       {history.length ? (

@@ -10,7 +10,7 @@ export const metadata = { title: 'Add employee' };
 export default async function NewEmployee() {
   const user = await requireUser();
   if (!user.permissions.has('emp.edit')) redirect('/hr/employees');
-  const [managers, offices, depts, roles] = await Promise.all([
+  const [managers, offices, depts, roles, entities] = await Promise.all([
     db.employee.findMany({
       where: { status: 'ACTIVE' },
       orderBy: { name: 'asc' },
@@ -21,6 +21,11 @@ export default async function NewEmployee() {
     user.permissions.has('emp.roles')
       ? db.role.findMany({ orderBy: { sortOrder: 'asc' } })
       : Promise.resolve([]),
+    db.legalEntity.findMany({
+      where: { active: true },
+      orderBy: { code: 'asc' },
+      select: { id: true, shortName: true },
+    }),
   ]);
   return (
     <Stack>
@@ -33,6 +38,7 @@ export default async function NewEmployee() {
           action={createEmployeeAction}
           managers={managers}
           offices={offices}
+          entities={entities}
           depts={depts.map((d) => d.dept)}
           roles={roles.filter((r) => user.activeRole === 'Super Admin' || r.name !== 'Super Admin')}
           submit="Add employee"

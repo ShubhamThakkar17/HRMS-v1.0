@@ -14,6 +14,7 @@ import { haversineM } from '../src/lib/geo';
 import { holidaySetFor, countWorkingDays, isWorkingDay } from '../src/lib/leave-rules';
 import { DEFAULT_ROLES, ROLE_ORDER } from '../src/lib/permissions';
 import { newKioskSecret } from '../src/lib/kiosk';
+import { COMPANY_PEOPLE, COMPANY_PEOPLE_JOINED, ENTITIES } from '../src/lib/company-people';
 
 const db = createPrismaClient();
 
@@ -411,6 +412,7 @@ async function main() {
         key: 'dataMigrations',
         value: [
           'v3-demo-reseed',
+          'v4-company-people',
           'v3-role-permissions',
           'v3-delete-web-punches',
           'v3-reset-old-face-templates',
@@ -431,6 +433,9 @@ async function main() {
     ],
   });
 
+  // The group's companies (kept across reseeds; the people below are assigned to them).
+  for (const ent of ENTITIES)
+    await db.legalEntity.upsert({ where: { id: ent.id }, create: { ...ent }, update: {} });
   const ids = new Map<string, string>();
   for (const p of PEOPLE) {
     const e = await db.employee.create({
@@ -444,6 +449,7 @@ async function main() {
         joinedOn: toDbDate(p[6]),
         workMode: p[7],
         officeId: offices[p[8] as 'HO' | 'VDR'].id,
+        entityId: 'ent_st',
         ctcPaise: BigInt(p[10] * 100),
         roles: { create: p[9].map((n) => ({ roleId: roles.get(n)! })) },
       },
@@ -465,6 +471,24 @@ async function main() {
       { employeeId: id('E012'), officeId: hll.id },
     ],
   });
+  // Real Silver Touch Green colleagues (no demo password: HR issues them a temporary password).
+  for (const p of COMPANY_PEOPLE) {
+    const e = await db.employee.create({
+      data: {
+        code: p.code,
+        name: p.name,
+        email: p.email,
+        dept: p.dept,
+        title: p.title,
+        joinedOn: toDbDate(COMPANY_PEOPLE_JOINED),
+        workMode: 'OFFICE',
+        officeId: ho.id,
+        entityId: 'ent_stg',
+        roles: { create: p.roles.map((n) => ({ roleId: roles.get(n)! })) },
+      },
+    });
+    ids.set(p.code, e.id);
+  }
   const policyFor = (code: string) => (code === 'E013' ? plantShift : general);
 
   // Leave balances for this year (and last year, so the 1 January carry-forward has data).

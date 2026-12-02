@@ -11,6 +11,7 @@ import { sendEmail } from '../services/notify';
 import { getCurrentUser, ROLE_COOKIE } from '../current-user';
 import { act, type ActionState } from '../action';
 import { UserError } from '../errors';
+import { changeOwnPassword, issueTempPassword } from '../passwords';
 
 export async function requestCodeAction(_: ActionState, fd: FormData): Promise<ActionState> {
   return act(async () => {
@@ -52,6 +53,44 @@ async function credentialsSignIn(provider: string, data: Record<string, string>)
     }
     throw e; // redirect on success
   }
+}
+
+export async function passwordSignInAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return credentialsSignIn('password', {
+    email: String(fd.get('email') ?? ''),
+    password: String(fd.get('password') ?? ''),
+  });
+}
+
+export async function changePasswordAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const user = await getCurrentUser();
+  if (!user) redirect('/login');
+  const res = await act(async () => {
+    const v = z
+      .object({
+        current: z.string().min(1, 'Enter your current password.'),
+        next: z.string(),
+        again: z.string(),
+      })
+      .parse({ current: fd.get('current'), next: fd.get('next'), again: fd.get('again') });
+    if (v.next !== v.again) throw new UserError('The two new passwords do not match.');
+    await changeOwnPassword(user, v.current, v.next);
+    return 'Password changed.';
+  });
+  if (res?.ok) redirect('/');
+  return res;
+}
+
+export async function tempPasswordAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  return act(async () => {
+    const user = await getCurrentUser();
+    if (!user) redirect('/login');
+    const pw = await issueTempPassword(user, z.string().min(1).parse(fd.get('id')));
+    return {
+      message: 'Temporary password created. Share it privately; it is shown only once.',
+      data: { pw },
+    };
+  });
 }
 
 export async function verifyCodeAction(_: ActionState, fd: FormData): Promise<ActionState> {

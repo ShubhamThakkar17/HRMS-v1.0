@@ -24,6 +24,8 @@ export interface CurrentUser {
   workMode: 'OFFICE' | 'HYBRID' | 'REMOTE';
   /** Field staff: punch anywhere, live location while punched in (after consent). */
   fieldStaff?: boolean;
+  /** Signed in with a temporary password: must choose their own before using the app. */
+  mustChangePassword?: boolean;
   roleNames: string[];
   activeRole: string;
   permissions: Set<Permission>;

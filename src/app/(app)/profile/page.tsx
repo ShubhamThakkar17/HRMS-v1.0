@@ -89,6 +89,7 @@ export default async function Profile() {
           <a className="btn btn-ghost" href="/api/me/export">
             Download my data (JSON)
           </a>
+          <Link href="/account/password">Change password</Link>
           <Link href="/privacy">Privacy notice</Link>
         </div>
       </Card>

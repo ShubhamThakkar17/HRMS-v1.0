@@ -5,6 +5,7 @@
  */
 import { createPrismaClient } from '../src/server/prisma-client';
 import { DEFAULT_ROLES } from '../src/lib/permissions';
+import { COMPANY_PEOPLE, COMPANY_PEOPLE_JOINED } from '../src/lib/company-people';
 import { rebuildDay } from '../src/lib/attendance-rules';
 import { businessDate, fromDbDate, toDbDate } from '../src/lib/dates';
 import type { PunchMethod } from '@prisma/client';
@@ -203,6 +204,34 @@ const steps: { id: string; run: () => Promise<Record<string, unknown>> }[] = [
         },
       });
       return { policy: def.name, leaveType: cl ? 'CL' : 'loss of pay' };
+    },
+  },
+  {
+    // Add the Silver Touch Green colleagues the company asked for (skips anyone whose email already exists).
+    id: 'v4-company-people',
+    async run() {
+      const office = await db.office.findFirst({ where: { code: 'HO' } });
+      const roles = new Map((await db.role.findMany()).map((r) => [r.name, r.id]));
+      const added: string[] = [];
+      for (const p of COMPANY_PEOPLE) {
+        if (await db.employee.findFirst({ where: { OR: [{ email: p.email }, { code: p.code }] } })) continue;
+        await db.employee.create({
+          data: {
+            code: p.code,
+            name: p.name,
+            email: p.email,
+            dept: p.dept,
+            title: p.title,
+            joinedOn: toDbDate(COMPANY_PEOPLE_JOINED),
+            workMode: 'OFFICE',
+            officeId: office?.id ?? null,
+            entityId: 'ent_stg',
+            roles: { create: p.roles.filter((n) => roles.has(n)).map((n) => ({ roleId: roles.get(n)! })) },
+          },
+        });
+        added.push(p.code);
+      }
+      return { added };
     },
   },
 ];

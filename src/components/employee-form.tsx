@@ -12,6 +12,7 @@ export interface EmployeeFormValues {
   joinedOn: Date | null;
   workMode: string;
   officeId: string | null;
+  entityId?: string | null;
   ctcPaise: number;
 }
 
@@ -20,6 +21,7 @@ export function EmployeeForm({
   values,
   managers,
   offices,
+  entities = [],
   depts,
   roles,
   submit,
@@ -28,6 +30,7 @@ export function EmployeeForm({
   values?: EmployeeFormValues;
   managers: { id: string; name: string; code: string }[];
   offices: { id: string; name: string }[];
+  entities?: { id: string; shortName: string }[];
   depts: string[];
   roles?: { id: string; name: string }[];
   submit: string;
@@ -106,6 +109,18 @@ export function EmployeeForm({
           ))}
         </select>
       </label>
+      {entities.length ? (
+        <label className="field">
+          Company
+          <select name="entityId" defaultValue={v?.entityId ?? entities[0]?.id ?? ''}>
+            {entities.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.shortName}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <label className="field">
         Annual CTC (₹)
         <input

@@ -33,6 +33,11 @@ export const EmployeeInput = z.object({
     .optional()
     .or(z.literal(''))
     .transform((v) => v || null),
+  entityId: z
+    .string()
+    .optional()
+    .or(z.literal(''))
+    .transform((v) => v || null),
   ctcRupees: z.coerce.number().min(0).max(100_000_000),
 });
 export type EmployeeInput = z.infer<typeof EmployeeInput>;
@@ -47,6 +52,7 @@ function snapshot(e: {
   joinedOn: Date;
   workMode: string;
   officeId: string | null;
+  entityId: string | null;
   ctcPaise: bigint;
   status: string;
 }) {
@@ -60,6 +66,7 @@ function snapshot(e: {
     joinedOn: fromDbDate(e.joinedOn),
     workMode: e.workMode,
     officeId: e.officeId,
+    entityId: e.entityId,
     ctcPaise: Number(e.ctcPaise),
     status: e.status,
   };
@@ -103,6 +110,7 @@ export async function createEmployee(user: CurrentUser, input: EmployeeInput, ro
         joinedOn: toDbDate(input.joinedOn),
         workMode: input.workMode,
         officeId: input.officeId,
+        entityId: input.entityId,
         ctcPaise: BigInt(Math.round(input.ctcRupees * 100)),
         roles: { create: [...ids].map((roleId) => ({ roleId })) },
       },
@@ -133,6 +141,7 @@ export async function updateEmployee(user: CurrentUser, id: string, input: Emplo
         joinedOn: toDbDate(input.joinedOn),
         workMode: input.workMode,
         officeId: input.officeId,
+        entityId: input.entityId,
         ctcPaise: BigInt(Math.round(input.ctcRupees * 100)),
       },
     });

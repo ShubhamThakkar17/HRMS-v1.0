@@ -1,3 +1,4 @@
+import { redirect } from 'next/navigation';
 import { requireUser } from '@/server/current-user';
 import { approvalsCount } from '@/server/services/approvals';
 import { navFor, canSeeApprovals, sortRoles } from '@/lib/permissions';
@@ -9,6 +10,7 @@ import { trackingStatus } from '@/server/services/tracking';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
+  if (user.mustChangePassword) redirect('/account/password');
   const nav = navFor(user.permissions);
   const [badge, tracking] = await Promise.all([
     canSeeApprovals(user.permissions) ? approvalsCount(user) : 0,
