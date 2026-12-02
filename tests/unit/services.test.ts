@@ -240,6 +240,7 @@ describe('employee records', () => {
       joinedOn: '2024-01-01',
       workMode: 'OFFICE',
       officeId: c.office.id,
+      entityId: null,
       ctcRupees: 1300000,
     });
     await expect(setEmployeeRoles(pooja, c.A.id, [c.roles['Manager']!])).rejects.toBeInstanceOf(
@@ -635,5 +636,42 @@ describe('leave backdating', () => {
     await expect(applyLeave(asha, { type: 'CL', from: d, to: d, reason: 'x again' })).rejects.toThrow(
       /cannot start in the past/,
     );
+  });
+});
+
+describe('personal passwords', () => {
+  it('HR issues a temporary password; the person must change it; HR cannot reset a Super Admin', async () => {
+    const { issueTempPassword, changeOwnPassword, verifyPassword } = await import('@/server/passwords');
+    const hr = await asUser(c.H.id);
+    const pw = await issueTempPassword(hr, c.A.id);
+    let a = await db.employee.findUniqueOrThrow({ where: { id: c.A.id } });
+    expect(a.mustChangePassword).toBe(true);
+    expect(a.passwordHash).not.toContain(pw);
+    expect(await verifyPassword(pw, a.passwordHash)).toBe(true);
+    expect(await verifyPassword('wrong-1234-pass', a.passwordHash)).toBe(false);
+    const asha = await asUser(c.A.id);
+    await expect(changeOwnPassword(asha, 'nope', 'Brand-new-pass-1')).rejects.toThrow(/current password/);
+    await expect(changeOwnPassword(asha, pw, 'short1')).rejects.toThrow(/at least/);
+    await changeOwnPassword(asha, pw, 'Brand-new-pass-1');
+    a = await db.employee.findUniqueOrThrow({ where: { id: c.A.id } });
+    expect(a.mustChangePassword).toBe(false);
+    expect(await verifyPassword('Brand-new-pass-1', a.passwordHash)).toBe(true);
+    await expect(issueTempPassword(hr, c.S.id)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(issueTempPassword(await asUser(c.M.id), c.A.id)).rejects.toBeInstanceOf(ForbiddenError);
+    expect(await db.auditLog.count({ where: { action: { startsWith: 'password.' } } })).toBe(2);
+  });
+});
+
+describe('people dashboard', () => {
+  it('managers see only their team; HR sees everyone and can filter by team', async () => {
+    const { peopleDashboard } = await import('@/server/services/people-dashboard');
+    const m = await peopleDashboard(await asUser(c.M.id), {});
+    expect(m.headcount).toBe(2);
+    expect(m.filters.all).toBe(false);
+    const hr = await peopleDashboard(await asUser(c.H.id), {});
+    expect(hr.headcount).toBe(7);
+    const ops = await peopleDashboard(await asUser(c.H.id), { managerId: c.M.id });
+    expect(ops.headcount).toBe(2);
+    await expect(peopleDashboard(await asUser(c.A.id), {})).rejects.toBeInstanceOf(ForbiddenError);
   });
 });

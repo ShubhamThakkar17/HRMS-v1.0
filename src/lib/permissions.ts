@@ -151,6 +151,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: 'Team',
     items: [
+      { href: '/people', label: 'People dashboard', perm: 'team.view' },
       { href: '/team', label: 'Team overview', perm: 'team.view' },
       { href: '/team/attendance', label: 'Team attendance', perm: 'team.view' },
       { href: '/team/punches', label: 'Punch locations', perm: 'team.view' },
