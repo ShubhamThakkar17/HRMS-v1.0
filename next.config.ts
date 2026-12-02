@@ -30,6 +30,9 @@ const nextConfig: NextConfig = {
   experimental: {
     serverActions: { bodySizeLimit: '11mb' },
     optimizePackageImports: ['lucide-react'],
+    // Keep pages people have just seen in the browser's router cache, so going back to a tab is instant.
+    // Every form action and punch refreshes the cache, so nobody sees their own stale data.
+    staleTimes: { dynamic: 60, static: 300 },
   },
   webpack(config) {
     // Always use Human's self-contained browser build (it only ever runs in the browser).

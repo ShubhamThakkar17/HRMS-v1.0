@@ -1,5 +1,5 @@
 'use client';
-import Link from 'next/link';
+import { FastLink as Link, useWarmPages } from './fast-link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
@@ -189,6 +189,8 @@ export function Sidebar({
       ? { href: '/approvals', label: 'Approvals', Icon: ClipboardCheck }
       : { href: '/my/leave', label: 'Leave', Icon: CalendarHeart },
   ];
+  // The bottom tabs are what people open most: have them ready before they are tapped.
+  useWarmPages(tabs.map((t) => t.href));
   return (
     <>
       {/* Desktop */}
