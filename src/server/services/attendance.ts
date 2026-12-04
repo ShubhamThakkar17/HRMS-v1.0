@@ -252,11 +252,27 @@ export interface CalendarDay {
   officeId: string | null;
   remote: boolean;
   flagged: boolean;
+  /** Policy flags from the stored day: the same ones HR's monthly summary, penalties and payroll use. */
+  late: boolean;
+  lateMin: number | null;
+  earlyLeave: boolean;
+  earlyMin: number | null;
+  missingPunch: boolean;
+  shortfall: boolean;
   holidayName?: string;
   distanceM?: number | null;
   accuracyM?: number | null;
   faceScore?: number | null;
   zoneName?: string | null;
+  /** The check-in was outside the allowed sites. */
+  inFlagged?: boolean;
+  /** Where the check-out happened, so a flag raised by the check-out is not shown next to the check-in. */
+  out?: {
+    officeId: string | null;
+    zoneName: string | null;
+    distanceM: number | null;
+    flagged: boolean;
+  } | null;
 }
 
 type EmpLite = { id: string; joinedOn: Date; officeId: string | null; shiftPolicyId?: string | null };
@@ -270,7 +286,7 @@ export async function attendanceForMany(
 ): Promise<Map<string, CalendarDay[]>> {
   const ids = emps.map((e) => e.id);
   const range = { gte: toDbDate(from), lte: toDbDate(to) };
-  const [rows, holidayRows, leaves, inPunches, policies] = await Promise.all([
+  const [rows, holidayRows, leaves, punches, policies] = await Promise.all([
     db.attendanceDay.findMany({ where: { employeeId: { in: ids }, businessDate: range } }),
     db.holiday.findMany({ where: { date: range } }),
     db.leaveRequest.findMany({
@@ -283,14 +299,18 @@ export async function attendanceForMany(
       select: { employeeId: true, from: true, to: true },
     }),
     db.punch.findMany({
-      where: { employeeId: { in: ids }, direction: 'IN', businessDate: range },
+      where: { employeeId: { in: ids }, businessDate: range, review: { not: 'REJECTED' } },
+      orderBy: { at: 'asc' },
       select: {
         employeeId: true,
         businessDate: true,
+        direction: true,
+        officeId: true,
         distanceM: true,
         accuracyM: true,
         faceScore: true,
         zoneName: true,
+        flag: true,
       },
     }),
     db.shiftPolicy.findMany({ select: { id: true, isDefault: true, weeklyOff: true } }),
@@ -300,7 +320,16 @@ export async function attendanceForMany(
   const offFor = (e: EmpLite) => (e.shiftPolicyId ? offById.get(e.shiftPolicyId) : undefined) ?? defaultOff;
   const key = (id: string, d: ISODate) => `${id}|${d}`;
   const rowBy = new Map(rows.map((r) => [key(r.employeeId, fromDbDate(r.businessDate)), r]));
-  const punchBy = new Map(inPunches.map((p) => [key(p.employeeId, fromDbDate(p.businessDate)), p]));
+  // First check-in and last check-out of each day (punches come sorted by time).
+  type P = (typeof punches)[number];
+  const inBy = new Map<string, P>();
+  const outBy = new Map<string, P>();
+  for (const p of punches) {
+    const k = key(p.employeeId, fromDbDate(p.businessDate));
+    if (p.direction === 'IN') {
+      if (!inBy.has(k)) inBy.set(k, p);
+    } else outBy.set(k, p);
+  }
   const leaveSet = new Set<string>();
   for (const l of leaves) {
     for (const d of eachDay(fromDbDate(l.from), fromDbDate(l.to)))
@@ -319,7 +348,8 @@ export async function attendanceForMany(
       e.id,
       days.map((date): CalendarDay => {
         const r = rowBy.get(key(e.id, date));
-        const p = punchBy.get(key(e.id, date));
+        const p = inBy.get(key(e.id, date));
+        const o = r?.lastOut ? outBy.get(key(e.id, date)) : undefined;
         return {
           date,
           status: displayStatus({
@@ -339,11 +369,26 @@ export async function attendanceForMany(
           officeId: r?.officeId ?? null,
           remote: r?.remote ?? false,
           flagged: r?.flagged ?? false,
+          late: r?.late ?? false,
+          lateMin: r?.lateMin ?? null,
+          earlyLeave: r?.earlyLeave ?? false,
+          earlyMin: r?.earlyMin ?? null,
+          missingPunch: r?.missingPunch ?? false,
+          shortfall: r?.shortfall ?? false,
           holidayName: holidayName.get(date),
           distanceM: p?.distanceM ?? null,
           accuracyM: p?.accuracyM ?? null,
           faceScore: p?.faceScore ?? null,
           zoneName: p?.zoneName ?? null,
+          inFlagged: p?.flag === 'OUTSIDE_GEOFENCE',
+          out: o
+            ? {
+                officeId: o.officeId,
+                zoneName: o.zoneName,
+                distanceM: o.distanceM,
+                flagged: o.flag === 'OUTSIDE_GEOFENCE',
+              }
+            : null,
         };
       }),
     );

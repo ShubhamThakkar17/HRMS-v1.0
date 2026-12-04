@@ -1,6 +1,7 @@
 import type { CalendarDay } from '@/server/services/attendance';
 import { fmtShort, istTime, weekdayIndex } from '@/lib/dates';
 import { STATUS_LABEL, type DisplayCode } from '@/lib/attendance-rules';
+import { dayFlags, irregular } from './attendance-table';
 
 const CELL: Record<DisplayCode, string> = {
   PRESENT: 'bg-good-bg text-good border-transparent',
@@ -17,7 +18,7 @@ const CELL: Record<DisplayCode, string> = {
 
 export const LEGEND: { code: DisplayCode; label: string }[] = [
   { code: 'PRESENT', label: 'Present' },
-  { code: 'LATE', label: 'Late / short' },
+  { code: 'LATE', label: 'Late / early / short' },
   { code: 'ABSENT', label: 'Absent' },
   { code: 'LEAVE', label: 'Leave' },
   { code: 'HOLIDAY', label: 'Holiday' },
@@ -41,8 +42,12 @@ export function MonthCalendar({ days }: { days: CalendarDay[] }) {
         {days.map((d, i) => (
           <div
             key={d.date}
-            title={`${fmtShort(d.date)}: ${d.holidayName ?? STATUS_LABEL[d.status]}${d.firstIn ? ` · in ${istTime(d.firstIn)}` : ''}${d.lastOut ? ` · out ${istTime(d.lastOut)}` : ''}${d.hours ? ` · ${d.hours} h` : ''}`}
-            className={`anim-pop relative grid aspect-square min-h-11 content-between rounded-xl border p-1.5 text-left transition-transform hover:z-10 hover:scale-105 sm:aspect-[1.15] sm:p-2 ${CELL[d.status]} ${d.flagged ? 'ring-2 ring-bad/60' : ''}`}
+            title={`${fmtShort(d.date)}: ${d.holidayName ?? STATUS_LABEL[d.status]}${d.firstIn ? ` · in ${istTime(d.firstIn)}` : ''}${d.lastOut ? ` · out ${istTime(d.lastOut)}` : ''}${d.hours ? ` · ${d.hours} h` : ''}${dayFlags(
+              d,
+            )
+              .map((f) => ` · ${f.toLowerCase()}`)
+              .join('')}`}
+            className={`anim-pop relative grid aspect-square min-h-11 content-between rounded-xl border p-1.5 text-left transition-transform hover:z-10 hover:scale-105 sm:aspect-[1.15] sm:p-2 ${CELL[d.status === 'PRESENT' && irregular(d) ? 'LATE' : d.status]} ${d.flagged ? 'ring-2 ring-bad/60' : ''}`}
             style={{ animationDelay: `${i * 14}ms` }}
           >
             <span className="text-[13px] leading-none font-semibold">{Number(d.date.slice(8))}</span>

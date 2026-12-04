@@ -6,7 +6,7 @@ import { rebuildAttendanceDay, attendanceForMany } from './attendance';
 import { ensureBalances, pendingDays } from './leave';
 import { requirePermission, type CurrentUser } from '../rbac';
 import { NotFoundError, UserError } from '../errors';
-import { businessDate, eachDay, isHHMM, minutesOf, monthRange, toDbDate, fromDbDate } from '@/lib/dates';
+import { businessDate, eachDay, isHHMM, minutesOf, monthRange, toDbDate } from '@/lib/dates';
 import { allocatePenalties, summariseMonth, type MonthSummary, type RuleLike } from '@/lib/penalties';
 
 export interface PolicyInput {
@@ -23,10 +23,22 @@ export interface PolicyInput {
 }
 
 export async function listPolicies() {
-  return db.shiftPolicy.findMany({
-    orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
-    include: { rules: { orderBy: { trigger: 'asc' } }, _count: { select: { employees: true } } },
-  });
+  const [policies, unassigned] = await Promise.all([
+    db.shiftPolicy.findMany({
+      orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
+      include: {
+        rules: { orderBy: { trigger: 'asc' } },
+        _count: { select: { employees: true } },
+        employees: { where: { status: 'ACTIVE' }, select: { id: true } },
+      },
+    }),
+    db.employee.count({ where: { status: 'ACTIVE', shiftPolicyId: null } }),
+  ]);
+  // People with no policy of their own follow the default one, so they count towards it (QA-13).
+  return policies.map(({ employees, ...p }) => ({
+    ...p,
+    people: employees.length + (p.isDefault ? unassigned : 0),
+  }));
 }
 
 /** Rebuild this month's days (up to today) for everyone a policy applies to, so flags follow the new rules. */
@@ -179,38 +191,15 @@ export async function monthSummary(ym: string, employeeIds?: string[]): Promise<
     },
   });
   const ids = emps.map((e) => e.id);
-  const [days, flags, policies, penalties] = await Promise.all([
+  const [days, policies, penalties] = await Promise.all([
     attendanceForMany(emps, from, to),
-    db.attendanceDay.findMany({
-      where: { employeeId: { in: ids }, businessDate: { gte: toDbDate(from), lte: toDbDate(to) } },
-      select: {
-        employeeId: true,
-        businessDate: true,
-        late: true,
-        earlyLeave: true,
-        missingPunch: true,
-        shortfall: true,
-      },
-    }),
     db.shiftPolicy.findMany({ select: { id: true, name: true, isDefault: true } }),
     db.attendancePenalty.findMany({ where: { month: ym, employeeId: { in: ids } } }),
   ]);
-  const flagBy = new Map(flags.map((f) => [`${f.employeeId}|${fromDbDate(f.businessDate)}`, f]));
   const def = policies.find((p) => p.isDefault);
   return emps.map((e) => {
-    const s = summariseMonth(
-      (days.get(e.id) ?? []).map((d) => {
-        const f = flagBy.get(`${e.id}|${d.date}`);
-        return {
-          status: d.status,
-          hours: d.hours,
-          late: f?.late,
-          earlyLeave: f?.earlyLeave,
-          missingPunch: f?.missingPunch,
-          shortfall: f?.shortfall,
-        };
-      }),
-    );
+    // The same counting the employee's own My attendance page uses (QA-02, QA-03).
+    const s = summariseMonth(days.get(e.id) ?? []);
     const mine = penalties.filter((p) => p.employeeId === e.id);
     return {
       ...s,

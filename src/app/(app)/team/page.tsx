@@ -4,11 +4,13 @@ import { CalendarHeart, ClipboardCheck, MapPin, MapPinOff, Users } from 'lucide-
 import { requireUser } from '@/server/current-user';
 import { db } from '@/server/db';
 import { statusOn } from '@/server/services/attendance';
+import { teamWhere } from '@/server/services/team';
 import { addDays, businessDate, fmtDate, fmtShort, fromDbDate, istTime, toDbDate } from '@/lib/dates';
 import { fmtDistance } from '@/lib/geo';
 import { METHOD_LABEL, STATUS_LABEL } from '@/lib/attendance-rules';
 import { Avatar, Card, DayPill, Empty, PageHead, Stack, StatusPill, Two } from '@/components/ui';
 import { Donut, Legend } from '@/components/charts';
+import { plural } from '@/lib/text';
 
 export const metadata = { title: 'Team overview' };
 
@@ -16,8 +18,9 @@ export default async function Team() {
   const user = await requireUser();
   if (!user.permissions.has('team.view')) redirect('/');
   const today = businessDate();
+  const everyone = user.permissions.has('att.all');
   const team = await db.employee.findMany({
-    where: { managerId: user.id, status: 'ACTIVE' },
+    where: teamWhere(user),
     orderBy: { name: 'asc' },
     include: { office: true },
   });
@@ -90,7 +93,7 @@ export default async function Team() {
       <PageHead
         eyebrow="Team"
         title="Team overview"
-        lead={`${team.length} direct report(s) · ${fmtDate(today)}`}
+        lead={`${everyone ? `Everyone in the company: ${plural(team.length, 'person', 'people')}` : plural(team.length, 'direct report')} · ${fmtDate(today)}`}
         actions={
           <>
             {waiting ? (

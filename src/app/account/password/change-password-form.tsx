@@ -1,12 +1,12 @@
 'use client';
 import { useActionState } from 'react';
 import { changePasswordAction } from '@/server/actions/auth';
-import { Status, Submit } from '@/components/forms';
+import { Status, Submit, keepValuesOnSubmit } from '@/components/forms';
 
 export function ChangePasswordForm({ min }: { min: number }) {
   const [state, action] = useActionState(changePasswordAction, null);
   return (
-    <form action={action} className="grid gap-3">
+    <form action={action} onSubmit={keepValuesOnSubmit(action)} className="grid gap-3">
       <label className="field">
         Current (or temporary) password
         <input name="current" type="password" autoComplete="current-password" required />

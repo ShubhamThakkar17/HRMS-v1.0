@@ -1,14 +1,14 @@
 import 'server-only';
 import { db } from '../db';
 import { requirePermission, type CurrentUser } from '../rbac';
+import { teamWhere } from './team';
 import { toDbDate, type ISODate } from '@/lib/dates';
 
 /** Every punch on a day for the people the viewer may see: everyone (att.all) or their direct reports. */
 export async function punchLog(user: CurrentUser, date: ISODate, employeeId?: string) {
   requirePermission(user, 'team.view');
-  const all = user.permissions.has('att.all');
   const people = await db.employee.findMany({
-    where: { status: 'ACTIVE', ...(all ? {} : { managerId: user.id }), id: { not: user.id } },
+    where: { ...teamWhere(user), id: { not: user.id } },
     orderBy: { name: 'asc' },
     select: { id: true, name: true, code: true, dept: true },
   });

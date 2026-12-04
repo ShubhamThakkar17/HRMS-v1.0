@@ -8,7 +8,8 @@ import {
   requestCodeAction,
   verifyCodeAction,
 } from '@/server/actions/auth';
-import { Status, Submit } from '@/components/forms';
+import { Status, Submit, keepValuesOnSubmit } from '@/components/forms';
+import { markSigningIn } from '@/components/scroll-top-after-sign-in';
 
 function GoogleMark() {
   return (
@@ -80,7 +81,11 @@ export function LoginForms({
       ) : null}
 
       {!useCode ? (
-        <form action={pwSignIn} className="grid gap-3">
+        <form
+          action={pwSignIn}
+          onSubmit={keepValuesOnSubmit(pwSignIn, { onStart: markSigningIn })}
+          className="grid gap-3"
+        >
           <label className="field">
             Work email
             <input name="email" type="email" autoComplete="username" required placeholder="you@company.com" />
@@ -104,7 +109,7 @@ export function LoginForms({
       ) : (
         <div className="grid gap-3">
           {!sentTo ? (
-            <form action={requestCode} className="grid gap-3">
+            <form action={requestCode} onSubmit={keepValuesOnSubmit(requestCode)} className="grid gap-3">
               <label className="field">
                 Work email
                 <input
@@ -121,7 +126,11 @@ export function LoginForms({
               <Status state={codeState} />
             </form>
           ) : (
-            <form action={verify} className="anim-rise grid gap-3">
+            <form
+              action={verify}
+              onSubmit={keepValuesOnSubmit(verify, { onStart: markSigningIn })}
+              className="anim-rise grid gap-3"
+            >
               <p className="text-sm text-muted">{codeState?.message}</p>
               <input type="hidden" name="email" value={sentTo} />
               <label className="field">
@@ -164,6 +173,7 @@ export function LoginForms({
               <button
                 key={c.email}
                 type="button"
+                aria-pressed={demoEmail === c.email}
                 onClick={() => setDemoEmail(c.email)}
                 className={`flex cursor-pointer items-center gap-2 rounded-xl border p-2 text-left transition-all ${demoEmail === c.email ? 'border-brand bg-brand-soft' : 'border-line hover:border-brand/40'}`}
               >
@@ -177,7 +187,11 @@ export function LoginForms({
               </button>
             ))}
           </div>
-          <form action={demoSignIn} className="grid gap-3">
+          <form
+            action={demoSignIn}
+            onSubmit={keepValuesOnSubmit(demoSignIn, { onStart: markSigningIn })}
+            className="grid gap-3"
+          >
             <label className="field">
               Email
               <input

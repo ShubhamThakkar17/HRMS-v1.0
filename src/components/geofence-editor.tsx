@@ -1,9 +1,9 @@
 'use client';
-import { useActionState, useState } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
 import { Crosshair, MapPin, Plus } from 'lucide-react';
 import { addZoneAction, geoPolicyAction, removeZoneAction } from '@/server/actions/geofence';
 import { GEO_RULE_LABEL, fmtDistance, parseLatLng, type GeoRuleCode } from '@/lib/geo';
-import { ActionButton, Status, Submit } from './forms';
+import { ActionButton, Status, Submit, keepValuesOnSubmit } from './forms';
 
 const RULE_HELP: Record<GeoRuleCode, string> = {
   ASSIGNED_SITES: 'Only inside the work sites ticked below.',
@@ -45,6 +45,13 @@ export function GeofenceEditor({
 }) {
   const [policyState, policyAction] = useActionState(geoPolicyAction, null);
   const [zoneState, zoneAction] = useActionState(addZoneAction, null);
+  const zoneForm = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!zoneState?.ok) return;
+    zoneForm.current?.reset();
+    setWhere('');
+    setRadius(150);
+  }, [zoneState]);
   const [where, setWhere] = useState('');
   const [radius, setRadius] = useState(150);
   const [locMsg, setLocMsg] = useState('');
@@ -66,7 +73,7 @@ export function GeofenceEditor({
 
   return (
     <div className="grid gap-5">
-      <form action={policyAction} className="grid gap-3">
+      <form action={policyAction} onSubmit={keepValuesOnSubmit(policyAction)} className="grid gap-3">
         <input type="hidden" name="employeeId" value={employeeId} />
         <div className="grid gap-2 sm:grid-cols-2">
           {(Object.keys(GEO_RULE_LABEL) as GeoRuleCode[]).map((r) => (
@@ -210,7 +217,12 @@ export function GeofenceEditor({
       </div>
 
       {canEdit ? (
-        <form action={zoneAction} className="grid gap-3 rounded-2xl border border-dashed border-line p-4">
+        <form
+          ref={zoneForm}
+          action={zoneAction}
+          onSubmit={keepValuesOnSubmit(zoneAction)}
+          className="grid gap-3 rounded-2xl border border-dashed border-line p-4"
+        >
           <input type="hidden" name="employeeId" value={employeeId} />
           <div className="flex items-center gap-2 text-sm font-semibold">
             <Plus className="size-4" /> Add a zone

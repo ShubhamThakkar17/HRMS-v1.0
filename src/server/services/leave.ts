@@ -16,6 +16,7 @@ import {
   remaining,
   validateLeaveApplication,
 } from '@/lib/leave-rules';
+import { plural } from '@/lib/text';
 
 export async function ensureBalances(tx: Tx, employeeId: string, year: number) {
   const types = await tx.leaveType.findMany({ where: { active: true } });
@@ -136,7 +137,7 @@ export async function applyLeave(
       {
         to: manager.email,
         subject: `Leave request from ${user.name}`,
-        text: `${user.name} asked for ${result.days} day(s) of ${input.type} from ${fmtDate(input.from)} to ${fmtDate(input.to)}.\nReason: ${input.reason}`,
+        text: `${user.name} asked for ${plural(result.days, 'day')} of ${input.type} from ${fmtDate(input.from)} to ${fmtDate(input.to)}.\nReason: ${input.reason}`,
         link: '/approvals',
       },
     ]);
@@ -174,7 +175,7 @@ export async function decideLeave(user: CurrentUser, id: string, approve: boolea
       });
       if (remaining(bal) < req.days) {
         throw new UserError(
-          `Not enough ${req.type} balance: ${remaining(bal)} day(s) left, ${req.days} requested.`,
+          `Not enough ${req.type} balance: ${plural(remaining(bal), 'day')} left, ${req.days} requested.`,
         );
       }
       await tx.leaveBalance.update({

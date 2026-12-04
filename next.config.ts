@@ -47,6 +47,11 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        // The service worker must update as soon as a new build ships.
+        source: '/sw.js',
+        headers: [{ key: 'Cache-Control', value: 'no-cache' }],
+      },
+      {
         // Face models never change for a given build: cache them for a year.
         source: '/models/:path*',
         headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],

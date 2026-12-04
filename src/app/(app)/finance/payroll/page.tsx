@@ -7,7 +7,8 @@ import { businessDate, fmtMonth, isValidMonth } from '@/lib/dates';
 import { formatINR } from '@/lib/money';
 import { PayslipView } from '@/components/payslip';
 import { PrintButton } from '@/components/print-button';
-import { Card, Kpi, Kpis, MonthNav, Notice, PageHead, Stack, Table } from '@/components/ui';
+import { Card, Kpi, Kpis, MonthNav, Notice, PageHead, Pill, Stack, Table } from '@/components/ui';
+import { plural } from '@/lib/text';
 
 export const metadata = { title: 'Payroll preview' };
 
@@ -23,6 +24,8 @@ export default async function Payroll({
   const [rows, company] = await Promise.all([payrollForMonth(ym), getSetting('company')]);
   const slip = sp.slip ? rows.find((r) => r.employee.id === sp.slip) : null;
   const sum = (k: 'grossPaise' | 'lopPaise' | 'netPaise') => rows.reduce((s, r) => s + r[k], 0);
+  const noCtc = rows.filter((r) => r.noCtc);
+  const canEdit = user.permissions.has('emp.edit');
   if (slip) {
     return (
       <Stack>
@@ -50,14 +53,47 @@ export default async function Payroll({
         lead="Monthly gross from CTC, loss of pay from attendance. Not a statutory payroll run."
         actions={<MonthNav ym={ym} label={fmtMonth(ym)} base="/finance/payroll" />}
       />
+      {noCtc.length ? (
+        <Notice tone="bad">
+          <div className="grid gap-1 text-sm">
+            <strong>
+              {plural(noCtc.length, 'person has', 'people have')} no annual CTC on record, so their pay shows
+              as ₹0 and adds nothing to the totals below.
+            </strong>
+            <span>
+              {noCtc.map((r, i) => (
+                <span key={r.employee.id}>
+                  {i ? ', ' : ''}
+                  {canEdit ? (
+                    <Link href={`/hr/employees/${r.employee.id}`}>
+                      {r.employee.code} {r.employee.name}
+                    </Link>
+                  ) : (
+                    `${r.employee.code} ${r.employee.name}`
+                  )}
+                </span>
+              ))}
+              . Add their CTC on the employee record before running payroll.
+            </span>
+          </div>
+        </Notice>
+      ) : null}
       <Notice>Preview only. PF, ESI, professional tax and TDS stay with the payroll provider.</Notice>
       <Kpis>
-        <Kpi label="People" value={rows.length} />
+        <Kpi
+          label="People"
+          value={rows.length}
+          sub={noCtc.length ? `${noCtc.length} without CTC` : undefined}
+          tone={noCtc.length ? 'warn' : undefined}
+        />
         <Kpi label="Gross" value={formatINR(sum('grossPaise'))} />
         <Kpi
           label="Loss of pay"
           value={formatINR(sum('lopPaise'))}
-          sub={`${rows.reduce((s, r) => s + r.lopDays, 0)} day(s)`}
+          sub={plural(
+            rows.reduce((s, r) => s + r.lopDays, 0),
+            'day',
+          )}
         />
         <Kpi label="Net before deductions" value={formatINR(sum('netPaise'))} />
       </Kpis>
@@ -69,7 +105,14 @@ export default async function Payroll({
           {rows.map((r) => (
             <tr key={r.employee.id}>
               <td className="font-mono text-[13px]">{r.employee.code}</td>
-              <td>{r.employee.name}</td>
+              <td>
+                {r.employee.name}{' '}
+                {r.noCtc ? (
+                  <Pill tone="bad" dot={false}>
+                    No CTC
+                  </Pill>
+                ) : null}
+              </td>
               <td>{r.employee.dept}</td>
               <td className="num">{formatINR(r.grossPaise)}</td>
               <td className="num">{r.workingDays}</td>

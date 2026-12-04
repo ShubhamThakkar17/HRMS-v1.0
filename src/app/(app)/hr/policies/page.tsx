@@ -7,6 +7,7 @@ import { deletePolicyAction, deleteRuleAction, policyAction, ruleAction } from '
 import { ActionButton, ActionForm, Submit } from '@/components/forms';
 import { Card, PageHead, Pill, Stack } from '@/components/ui';
 import { TRIGGER_LABEL, type PenaltyTriggerCode } from '@/lib/penalties';
+import { plural } from '@/lib/text';
 
 export const metadata = { title: 'Attendance policies' };
 
@@ -179,7 +180,7 @@ export default async function PoliciesPage() {
           key={p.id}
           title={p.name}
           icon={<ClipboardList />}
-          sub={`${p.start}–${p.end} · late after ${p.graceMin} min · ${p._count.employees} people assigned`}
+          sub={`${p.start}–${p.end} · late after ${p.graceMin} min · ${p.isDefault ? `default for everyone without another policy: ${plural(p.people, 'person', 'people')}` : `${plural(p.people, 'person', 'people')} assigned`}`}
           extra={p.isDefault ? <Pill tone="good">Default</Pill> : null}
         >
           <PolicyForm p={p} />

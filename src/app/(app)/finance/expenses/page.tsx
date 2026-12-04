@@ -6,6 +6,7 @@ import { fmtDate, fromDbDate } from '@/lib/dates';
 import { formatINR } from '@/lib/money';
 import { ActionButton } from '@/components/forms';
 import { Card, Kpi, Kpis, PageHead, Stack, StatusPill, Table } from '@/components/ui';
+import { plural } from '@/lib/text';
 
 export const metadata = { title: 'Expense claims' };
 
@@ -48,7 +49,7 @@ export default async function FinanceExpenses({
             key={s}
             label={s.charAt(0) + s.slice(1).toLowerCase()}
             value={formatINR(t(s)?._sum.amountPaise ?? 0)}
-            sub={`${t(s)?._count ?? 0} claim(s)`}
+            sub={plural(t(s)?._count ?? 0, 'claim')}
             tone={s === 'APPROVED' && t(s)?._count ? 'warn' : undefined}
           />
         ))}
@@ -77,15 +78,16 @@ export default async function FinanceExpenses({
         >
           {claims.map((c) => (
             <tr key={c.id}>
-              <td className="font-mono text-[13px]">{c.code}</td>
-              <td>
+              {/* ID, person and category stay on one line at desktop width; the details column wraps (QA-10). */}
+              <td className="font-mono text-[13px] whitespace-nowrap">{c.code}</td>
+              <td className="whitespace-nowrap">
                 {c.employee.name}
                 <div className="text-[13px] text-muted">{c.employee.dept}</div>
               </td>
               <td className="whitespace-nowrap">{fmtDate(fromDbDate(c.date))}</td>
-              <td>{c.category}</td>
-              <td className="num">{formatINR(c.amountPaise)}</td>
-              <td>
+              <td className="whitespace-nowrap">{c.category}</td>
+              <td className="num whitespace-nowrap">{formatINR(c.amountPaise)}</td>
+              <td className="min-w-48">
                 {c.note}
                 {c.comment ? <div className="text-[13px] text-muted">{c.comment}</div> : null}
               </td>

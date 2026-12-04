@@ -1,7 +1,7 @@
 import type { CalendarDay } from '@/server/services/attendance';
 import { eachDay, fmtShort, istTime, monthRange, weekdayIndex } from '@/lib/dates';
 import { STATUS_LABEL, type DisplayCode } from '@/lib/attendance-rules';
-import { summarise } from './attendance-table';
+import { dayFlags, irregular, summarise } from './attendance-table';
 
 const CELL: Record<DisplayCode, string> = {
   PRESENT: 'bg-good-bg text-good',
@@ -69,14 +69,18 @@ export function AttendanceGrid({
                   {r.days.map((d) => (
                     <td key={d.date} className="!px-0.5 text-center">
                       <span
-                        title={`${fmtShort(d.date)}: ${d.holidayName ?? STATUS_LABEL[d.status]}${d.firstIn ? ` · in ${istTime(d.firstIn)}` : ''}${d.lastOut ? ` · out ${istTime(d.lastOut)}` : ''}${d.flagged ? ' · outside office' : ''}`}
-                        className={`inline-grid size-6 place-items-center rounded font-semibold ${CELL[d.status]} ${d.flagged ? 'ring-2 ring-bad' : ''}`}
+                        title={`${fmtShort(d.date)}: ${d.holidayName ?? STATUS_LABEL[d.status]}${d.firstIn ? ` · in ${istTime(d.firstIn)}` : ''}${d.lastOut ? ` · out ${istTime(d.lastOut)}` : ''}${dayFlags(
+                          d,
+                        )
+                          .map((f) => ` · ${f.toLowerCase()}`)
+                          .join('')}${d.flagged ? ' · outside work area' : ''}`}
+                        className={`inline-grid size-6 place-items-center rounded font-semibold ${CELL[d.status === 'PRESENT' && irregular(d) ? 'LATE' : d.status]} ${d.flagged ? 'ring-2 ring-bad' : ''}`}
                       >
                         {LETTER[d.status]}
                       </span>
                     </td>
                   ))}
-                  <td className="num">{s.present + s.short}</td>
+                  <td className="num">{s.present}</td>
                   <td className="num">{s.late}</td>
                   <td className="num">{s.absent}</td>
                   <td className="num">{s.leave}</td>
@@ -87,8 +91,8 @@ export function AttendanceGrid({
         </table>
       </div>
       <p className="text-[13px] text-muted">
-        P present · L late · S short day · A absent · Lv on leave · H holiday · red ring: punched outside the
-        office
+        P present (amber: late, left early or short of hours) · L late · S short day · A absent · Lv on leave
+        · H holiday · red ring: punched outside the work area
       </p>
     </div>
   );

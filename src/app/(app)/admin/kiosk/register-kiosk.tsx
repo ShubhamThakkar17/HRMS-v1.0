@@ -1,7 +1,7 @@
 'use client';
 import { useActionState } from 'react';
 import { registerKioskAction } from '@/server/actions/company';
-import { Status, Submit } from '@/components/forms';
+import { Status, Submit, keepValuesOnSubmit } from '@/components/forms';
 
 export function RegisterKiosk({ offices }: { offices: { id: string; name: string }[] }) {
   const [state, action] = useActionState(registerKioskAction, null);
@@ -9,7 +9,7 @@ export function RegisterKiosk({ offices }: { offices: { id: string; name: string
   const full = url && typeof window !== 'undefined' ? `${window.location.origin}${url}` : url;
   return (
     <div className="grid gap-3">
-      <form action={action} className="flex flex-wrap items-end gap-3">
+      <form action={action} onSubmit={keepValuesOnSubmit(action)} className="flex flex-wrap items-end gap-3">
         <label className="field">
           Office
           <select name="officeId" required>

@@ -129,6 +129,8 @@ export default async function Approvals() {
   const user = await requireUser();
   if (!canSeeApprovals(user.permissions)) redirect('/');
   const inbox = await approvalsInbox(user);
+  const assetPending = inbox.assetRequests.filter((r) => r.status === 'PENDING');
+  const assetToHandOver = inbox.assetRequests.filter((r) => r.status === 'APPROVED');
   const today = businessDate();
   const scope = user.permissions.has('leave.approve_all') ? 'everyone' : 'your direct reports';
   const decides = user.permissions.has('approve.team') || user.permissions.has('leave.approve_all');
@@ -138,7 +140,7 @@ export default async function Approvals() {
         title="Approvals"
         lead={`Requests from ${scope}. You never approve your own. Rejecting asks for a short reason.`}
       />
-      {inbox.count === 0 ? (
+      {inbox.count === 0 && !assetToHandOver.length ? (
         <div className="card">
           <Empty icon={<CheckCheck />}>All caught up. Nothing waits for you.</Empty>
         </div>
@@ -337,12 +339,10 @@ export default async function Approvals() {
           ))}
         </Section>
       ) : null}
-      {inbox.assetRequests.length ? (
-        <Section
-          title="Asset and ID card requests"
-          count={inbox.assetRequests.filter((r) => r.status === 'PENDING').length}
-        >
-          {inbox.assetRequests.map((r) => (
+      {/* Decisions and hand-overs are listed apart so each heading's count matches its cards (QA-09). */}
+      {assetPending.length ? (
+        <Section title="Asset and ID card requests" count={assetPending.length}>
+          {assetPending.map((r) => (
             <Request
               key={r.id}
               name={r.employee.name}
@@ -350,16 +350,29 @@ export default async function Approvals() {
               kind={REQUEST_KIND_LABEL[r.kind]}
               icon={r.kind === 'ID_CARD' ? <IdCard /> : <Laptop />}
               title={r.kind === 'ID_CARD' ? 'ID card' : `${r.category}${r.asset ? ` · ${r.asset.tag}` : ''}`}
-              detail={`${r.code}${r.status === 'APPROVED' ? ' · approved, waiting to be handed over' : ''}`}
+              detail={r.code}
+              note={r.reason}
+              actions={<DecideButtons action={decideAction} kind="asset" id={r.id} />}
+            />
+          ))}
+        </Section>
+      ) : null}
+      {assetToHandOver.length ? (
+        <Section title="Approved, waiting to be handed over" count={assetToHandOver.length}>
+          {assetToHandOver.map((r) => (
+            <Request
+              key={r.id}
+              name={r.employee.name}
+              dept={r.employee.dept}
+              kind={REQUEST_KIND_LABEL[r.kind]}
+              icon={r.kind === 'ID_CARD' ? <IdCard /> : <Laptop />}
+              title={r.kind === 'ID_CARD' ? 'ID card' : `${r.category}${r.asset ? ` · ${r.asset.tag}` : ''}`}
+              detail={`${r.code} · approved`}
               note={r.reason}
               actions={
-                r.status === 'PENDING' ? (
-                  <DecideButtons action={decideAction} kind="asset" id={r.id} />
-                ) : (
-                  <Link className="btn btn-sm" href={`/hr/assets?request=${r.id}`}>
-                    Hand over
-                  </Link>
-                )
+                <Link className="btn btn-sm" href={`/hr/assets?request=${r.id}`}>
+                  Hand over
+                </Link>
               }
             />
           ))}

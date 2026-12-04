@@ -69,8 +69,13 @@ export default async function PunchLocations({
           Show
         </button>
       </form>
-      <Card>
-        {located.length ? (
+      {/* One empty state when nothing happened that day (QA-12); the map only when there is a GPS punch. */}
+      {!punches.length ? (
+        <Card>
+          <Empty icon={<MapPin />}>No punches on this day.</Empty>
+        </Card>
+      ) : located.length ? (
+        <Card>
           <GeoMap
             className="h-[50vh] min-h-72"
             circles={offices.map((o) => ({
@@ -98,68 +103,71 @@ export default async function PunchLocations({
             }))}
             fitKey={`${date}-${sp.employee ?? ''}`}
           />
-        ) : (
-          <Empty icon={<MapPin />}>No GPS punches on this day.</Empty>
-        )}
-      </Card>
-      <Card>
-        <Table rows={punches.length} head={['Person', 'Time', 'Method', 'Where', 'GPS', 'Status']}>
-          {punches.map((p) => (
-            <tr key={p.id}>
-              <td className="whitespace-nowrap">
-                {p.employee.name}
-                <div className="text-[13px] text-muted">{p.employee.code}</div>
-              </td>
-              <td className="whitespace-nowrap">
-                {p.direction === 'IN' ? 'In' : 'Out'} {istTime(p.at)}
-              </td>
-              <td className="whitespace-nowrap">{METHOD_LABEL[p.method] ?? p.method}</td>
-              <td>
-                {p.office?.name ??
-                  p.zoneName ??
-                  (p.inside === false ? 'Outside every site' : 'Not at a site')}
-                {p.distanceM != null && p.method !== 'KIOSK' ? (
-                  <div className="text-[13px] text-muted">
-                    {fmtDistance(p.distanceM)}{' '}
-                    {p.office || p.zoneName ? 'from its centre' : 'from the nearest site'}
+        </Card>
+      ) : null}
+      {punches.length ? (
+        <Card>
+          {!located.length ? (
+            <p className="mb-3 text-sm text-muted">No GPS punches on this day, so there is no map.</p>
+          ) : null}
+          <Table rows={punches.length} head={['Person', 'Time', 'Method', 'Where', 'GPS', 'Status']}>
+            {punches.map((p) => (
+              <tr key={p.id}>
+                <td className="whitespace-nowrap">
+                  {p.employee.name}
+                  <div className="text-[13px] text-muted">{p.employee.code}</div>
+                </td>
+                <td className="whitespace-nowrap">
+                  {p.direction === 'IN' ? 'In' : 'Out'} {istTime(p.at)}
+                </td>
+                <td className="whitespace-nowrap">{METHOD_LABEL[p.method] ?? p.method}</td>
+                <td>
+                  {p.office?.name ??
+                    p.zoneName ??
+                    (p.inside === false ? 'Outside every site' : 'Not at a site')}
+                  {p.distanceM != null && p.method !== 'KIOSK' ? (
+                    <div className="text-[13px] text-muted">
+                      {fmtDistance(p.distanceM)}{' '}
+                      {p.office || p.zoneName ? 'from its centre' : 'from the nearest site'}
+                    </div>
+                  ) : null}
+                </td>
+                <td className="whitespace-nowrap text-[13px]">
+                  {p.method === 'KIOSK' ? (
+                    'Office code'
+                  ) : p.lat != null && p.lng != null ? (
+                    <>
+                      <a
+                        href={`https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lng}#map=17/${p.lat}/${p.lng}`}
+                        target="_blank"
+                        rel="noopener"
+                      >
+                        {p.lat.toFixed(5)}, {p.lng.toFixed(5)}
+                      </a>
+                      <div className="text-muted">±{p.accuracyM} m</div>
+                    </>
+                  ) : (
+                    <span className="text-muted">Cleared after retention</span>
+                  )}
+                </td>
+                <td>
+                  <div className="flex flex-wrap gap-1">
+                    {p.review === 'PENDING' ? <Pill tone="warn">Waiting for approval</Pill> : null}
+                    {p.review === 'REJECTED' ? <Pill tone="bad">Rejected</Pill> : null}
+                    {p.review === 'APPROVED' ? <Pill tone="good">Approved</Pill> : null}
+                    {p.inside === false ? <Pill tone="bad">Outside site</Pill> : null}
+                    {p.spoofSignals.map((s) => (
+                      <Pill key={s} tone="bad">
+                        {(SPOOF_LABEL as Record<string, string>)[s] ?? s}
+                      </Pill>
+                    ))}
                   </div>
-                ) : null}
-              </td>
-              <td className="whitespace-nowrap text-[13px]">
-                {p.method === 'KIOSK' ? (
-                  'Office code'
-                ) : p.lat != null && p.lng != null ? (
-                  <>
-                    <a
-                      href={`https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lng}#map=17/${p.lat}/${p.lng}`}
-                      target="_blank"
-                      rel="noopener"
-                    >
-                      {p.lat.toFixed(5)}, {p.lng.toFixed(5)}
-                    </a>
-                    <div className="text-muted">±{p.accuracyM} m</div>
-                  </>
-                ) : (
-                  <span className="text-muted">Cleared after retention</span>
-                )}
-              </td>
-              <td>
-                <div className="flex flex-wrap gap-1">
-                  {p.review === 'PENDING' ? <Pill tone="warn">Waiting for approval</Pill> : null}
-                  {p.review === 'REJECTED' ? <Pill tone="bad">Rejected</Pill> : null}
-                  {p.review === 'APPROVED' ? <Pill tone="good">Approved</Pill> : null}
-                  {p.inside === false ? <Pill tone="bad">Outside site</Pill> : null}
-                  {p.spoofSignals.map((s) => (
-                    <Pill key={s} tone="bad">
-                      {(SPOOF_LABEL as Record<string, string>)[s] ?? s}
-                    </Pill>
-                  ))}
-                </div>
-              </td>
-            </tr>
-          ))}
-        </Table>
-      </Card>
+                </td>
+              </tr>
+            ))}
+          </Table>
+        </Card>
+      ) : null}
     </Stack>
   );
 }

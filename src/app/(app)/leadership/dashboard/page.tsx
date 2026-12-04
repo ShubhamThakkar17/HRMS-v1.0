@@ -17,6 +17,7 @@ import { METHOD_LABEL } from '@/lib/attendance-rules';
 import { Card, Kpi, Kpis, PageHead, Stack, Two } from '@/components/ui';
 import { AreaChart, BarList, Columns, Donut, Legend, PALETTE, Ring, Sparkline } from '@/components/charts';
 import { CountUp } from '@/components/count-up';
+import { plural } from '@/lib/text';
 
 export const metadata = { title: 'Executive dashboard' };
 
@@ -25,7 +26,7 @@ export default async function Dashboard() {
   if (!user.permissions.has('dash.exec')) redirect('/');
   const d = await executiveDashboard();
   const totalPunches = d.methodMix.reduce((s, m) => s + m.count, 0);
-  const past = d.rate.slice(0, -1);
+  const past = d.rate;
   const avg = past.length ? Math.round(past.reduce((s, r) => s + r.pct, 0) / past.length) : 0;
   const inPct = d.headcount ? d.inToday / d.headcount : 0;
   const methods = d.methodMix.map((m, i) => ({
@@ -78,14 +79,14 @@ export default async function Dashboard() {
           label="Claims this month"
           icon={<ReceiptText />}
           value={<CountUp value={d.claimsMonthPaise / 100} format="inr" />}
-          sub={`${d.claimsMonthCount} claim(s)`}
+          sub={plural(d.claimsMonthCount, 'claim')}
         />
       </Kpis>
 
       <Two wide>
         <Card
           title="Attendance rate"
-          sub="Last 15 working days"
+          sub="Last 15 completed working days (today is in “In today”)"
           icon={<LineChart />}
           extra={
             <div className="flex items-center gap-2 text-right">

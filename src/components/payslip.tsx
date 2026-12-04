@@ -20,6 +20,12 @@ export function PayslipView({ slip, company }: { slip: Slip; company: string }) 
           </div>
         </div>
       </div>
+      {slip.noCtc ? (
+        <p className="rounded-lg bg-bad-bg px-3 py-2 text-[13px] text-bad">
+          No annual CTC is on record for {e.name}, so every amount below is ₹0. HR needs to add it to the
+          employee record.
+        </p>
+      ) : null}
       <p className="rounded-lg bg-warn-bg px-3 py-2 text-[13px] text-warn">
         Preview only. Statutory deductions (PF, ESI, professional tax, TDS) are worked out by the payroll
         provider and are not shown.
@@ -76,7 +82,7 @@ export function PayslipView({ slip, company }: { slip: Slip; company: string }) 
             </tr>
             <tr>
               <td>Loss-of-pay deduction</td>
-              <td className="num">−{formatINR(slip.lopPaise)}</td>
+              <td className="num">{slip.lopPaise ? `−${formatINR(slip.lopPaise)}` : formatINR(0)}</td>
             </tr>
           </tbody>
         </table>
@@ -86,8 +92,8 @@ export function PayslipView({ slip, company }: { slip: Slip; company: string }) 
         <strong className="text-xl tabular-nums">{formatINR(slip.netPaise)}</strong>
       </div>
       <p className="text-[13px] text-muted">
-        Annual CTC {formatINR(e.ctcPaise)}. Loss of pay = gross ÷ working days × LOP days. Days not yet worked
-        this month are not counted as absent.
+        Annual CTC {formatINR(e.ctcPaise)}. Monthly amounts are rounded to the nearest rupee. Loss of pay =
+        gross ÷ working days × LOP days. Days not yet worked this month are not counted as absent.
       </p>
     </div>
   );

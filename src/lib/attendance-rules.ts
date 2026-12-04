@@ -116,7 +116,7 @@ export function rebuildDay(punches: PunchLike[], ctx: DayContext): DayResult {
 }
 
 /** Statuses that count as "in" for attendance rate. */
-export function countsAsPresent(s: DayStatusCode): boolean {
+export function countsAsPresent(s: string): boolean {
   return s === 'PRESENT' || s === 'LATE' || s === 'SHORT';
 }
 

@@ -856,3 +856,46 @@ describe('v4: assets and ID cards', () => {
     expect((await verifyCard(t))?.status).toBe('INACTIVE');
   });
 });
+
+describe('QA-02 / QA-03: one attendance calculation for every screen', () => {
+  // Two working days last month, so both are in the past and neither has been finalised.
+  const lastMonth = addDays(`${businessDate().slice(0, 7)}-01`, -1).slice(0, 7);
+  const d1 = weekday(`${lastMonth}-02`);
+  const d2 = weekday(addDays(d1, 1));
+
+  it('the employee sees the early leaving and short hours that HR and penalties use', async () => {
+    const asha = await asUser(c.A.id);
+    // In 09:03, out 16:21: not late, but left early (before 18:15) and under 8 hours.
+    await recordPunch(asha, { method: 'KIOSK' }, istInstant(d1, '09:03'));
+    await recordPunch(asha, { method: 'KIOSK' }, istInstant(d1, '16:21'));
+    const { summarise } = await import('@/components/attendance-table');
+    const { monthSummary } = await import('@/server/services/policies');
+    const mine = await attendanceRange(c.A.id, d1, d1);
+    expect(mine[0]).toMatchObject({ status: 'PRESENT', earlyLeave: true, shortfall: true, late: false });
+    const own = summarise(await attendanceRange(c.A.id, `${lastMonth}-01`, monthEnd(lastMonth)));
+    const hr = (await monthSummary(lastMonth, [c.A.id]))[0]!;
+    expect(own.earlyLeave).toBe(1);
+    expect(own.shortfall).toBe(1);
+    expect(own.irregular).toBe(1);
+    for (const k of ['present', 'absent', 'late', 'earlyLeave', 'shortfall', 'missingPunch'] as const)
+      expect(own[k]).toBe(hr[k]);
+  });
+
+  it('Reports counts the same absences as the monthly summary, finalised or not', async () => {
+    // Only d1 has been finalised by the nightly job; d2 never was.
+    await finaliseDay(d1);
+    const { monthSummary } = await import('@/server/services/policies');
+    const { reports } = await import('@/server/services/reports');
+    const rows = await monthSummary(lastMonth);
+    const r = await reports(lastMonth);
+    const ops = r.attendance.find((a) => a.dept === 'Ops')!;
+    expect(ops.absent).toBe(rows.reduce((s, x) => s + x.absent, 0));
+    expect(ops.present + ops.absent).toBe(ops.expected);
+    expect(rows.find((x) => x.employee.id === c.B.id)!.absent).toBeGreaterThanOrEqual(2);
+    expect(d2 > d1).toBe(true);
+  });
+});
+
+function monthEnd(ym: string) {
+  return addDays(`${addDays(`${ym}-28`, 4).slice(0, 7)}-01`, -1);
+}

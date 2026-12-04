@@ -1,10 +1,11 @@
 import 'server-only';
 import { db } from '../db';
-import { statusOn } from './attendance';
+import { attendanceForMany, statusOn } from './attendance';
 import { addDays, businessDate, fromDbDate, monthRange, toDbDate, type ISODate } from '@/lib/dates';
 import { countsAsPresent, type DayStatusCode } from '@/lib/attendance-rules';
 import { isWorkingDay } from '@/lib/leave-rules';
 import { monthlyGross } from '@/lib/payroll-rules';
+import { summariseMonth } from '@/lib/penalties';
 
 async function companyHolidays(from: ISODate, to: ISODate) {
   const rows = await db.holiday.findMany({
@@ -53,8 +54,9 @@ export async function executiveDashboard() {
   ]);
   const payrollPaise = emps.reduce((s, e) => s + monthlyGross(Number(e.ctcPaise)), 0);
 
-  // Attendance rate for the last 15 working days (today counts check-ins so far).
-  const days = await lastWorkingDays(15, today);
+  // Attendance rate for the last 15 completed working days. Today is left out until it ends, so the
+  // line does not drop to 0% in the morning before people check in (QA-08); "In today" covers today.
+  const days = await lastWorkingDays(15, addDays(today, -1));
   const rows = await db.attendanceDay.findMany({
     where: { businessDate: { gte: toDbDate(days[0]!), lte: toDbDate(today) }, employeeId: { in: ids } },
   });
@@ -99,6 +101,8 @@ export async function executiveDashboard() {
 export async function reports(ym: string) {
   const { from, to } = monthRange(ym);
   const today = businessDate();
+  const yesterday = addDays(today, -1);
+  const until = to < yesterday ? to : yesterday;
   const year = Number(ym.slice(0, 4));
   const emps = await db.employee.findMany({ where: { status: 'ACTIVE' } });
   const headcount = new Map<string, number>();
@@ -112,10 +116,9 @@ export async function reports(ym: string) {
       _count: true,
     }),
     db.leaveType.findMany(),
-    db.attendanceDay.findMany({
-      where: { businessDate: { gte: toDbDate(from), lte: toDbDate(to < today ? to : today) } },
-      include: { employee: { select: { dept: true, status: true } } },
-    }),
+    // Same day-by-day calculation as HR's monthly summary and My attendance (QA-03): a past working day
+    // with no punch is absent whether or not the nightly job has stored it yet.
+    from <= until ? attendanceForMany(emps, from, until, today) : Promise.resolve(new Map()),
     db.expenseClaim.groupBy({
       by: ['category', 'status'],
       where: { date: { gte: toDbDate(from), lte: toDbDate(to) } },
@@ -123,23 +126,15 @@ export async function reports(ym: string) {
       _count: true,
     }),
   ]);
-  const holidays = await companyHolidays(from, to);
   const deptAtt = new Map<string, { present: number; late: number; absent: number; expected: number }>();
   for (const e of emps) {
     const d = deptAtt.get(e.dept) ?? { present: 0, late: 0, absent: 0, expected: 0 };
-    const joined = fromDbDate(e.joinedOn);
-    for (let x = from; x <= to && x < today; x = addDays(x, 1))
-      if (isWorkingDay(x, holidays) && x >= joined) d.expected++;
+    const s = summariseMonth(days.get(e.id) ?? []);
+    d.present += s.present;
+    d.late += s.late;
+    d.absent += s.absent;
+    d.expected += s.workingDays - s.leave;
     deptAtt.set(e.dept, d);
-  }
-  for (const r of days) {
-    if (r.employee.status !== 'ACTIVE') continue;
-    const d = deptAtt.get(r.employee.dept);
-    if (!d) continue;
-    if (countsAsPresent(r.status as DayStatusCode)) d.present++;
-    if (r.status === 'LATE') d.late++;
-    if (r.status === 'ABSENT') d.absent++;
-    if (r.status === 'LEAVE') d.expected--;
   }
   const byCat = new Map<string, { amount: number; count: number; reimbursed: number }>();
   for (const x of expenses) {

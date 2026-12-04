@@ -5,6 +5,7 @@ import { navFor, canSeeApprovals, sortRoles } from '@/lib/permissions';
 import { Suspense } from 'react';
 import { Sidebar } from '@/components/sidebar';
 import { NavProgress } from '@/components/nav-progress';
+import { ScrollTopAfterSignIn } from '@/components/scroll-top-after-sign-in';
 import { TrackingAgent } from '@/components/tracking-agent';
 import { trackingStatus } from '@/server/services/tracking';
 
@@ -21,6 +22,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <Suspense fallback={null}>
         <NavProgress />
       </Suspense>
+      <ScrollTopAfterSignIn />
       <Sidebar
         nav={nav}
         badge={badge}

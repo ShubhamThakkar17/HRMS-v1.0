@@ -1,5 +1,44 @@
 # Changelog
 
+## v3.1.1 (2026-12-04): fixes from the 3 Dec QA report
+
+### Medium
+
+- **QA-01 Slow page loads:** the service worker now uses navigation preload, so a page request leaves at once
+  instead of waiting for the worker to start. `sw.js` is served with `no-cache` so the fix reaches phones on
+  the next visit.
+- **QA-02 My attendance hid early leaving and short hours:** every screen now reads the same day flags. My
+  attendance shows Late, Left early, Short of hours and No check-out per day and in the summary, with the
+  same names and counts as HR → Monthly summary (which penalties use).
+- **QA-03 Reports counted absences differently:** Reports, the monthly summary, My attendance and payroll now
+  share one day-by-day calculation. A past working day with no punch counts as absent whether or not the
+  nightly job has stored it.
+- **QA-04 Payroll preview:** people with no annual CTC are listed at the top with a link to their record and a
+  "No CTC" tag. Monthly amounts are rounded to whole rupees per person, so totals carry no stray paise and
+  match the Executive dashboard. Payslips show "₹0" rather than "−₹0".
+- **QA-05 Forms cleared after a server error:** forms keep what was typed when the server refuses it (leave,
+  ID card details, sign-in, password, geofence, kiosk and every other shared form). An old error disappears
+  when you try again.
+
+### Low
+
+- QA-06: Home opens at the top after sign-in.
+- QA-07: when the check-out was somewhere else, My attendance shows both places and which punch was flagged.
+- QA-08: the dashboard's attendance-rate line covers completed days only; today is in "In today".
+- QA-09: approved asset requests waiting for hand-over have their own section, so each count matches its cards.
+- QA-10: IDs, names, categories and amounts no longer wrap in expense tables.
+- QA-11: Team overview, Team attendance and Punch locations use one rule: everyone for HR, Super Admin and
+  Director; direct reports for managers.
+- QA-12: Punch locations shows one empty state on a day with no punches.
+- QA-13: the default attendance policy counts the people who use it by default.
+- QA-15: "day(s)", "claim(s)", "report(s)" and "tab(s)" read properly.
+- QA-16: the login page has one h1 and the selected demo profile is marked as pressed.
+
+### Waiting on a decision
+
+- QA-14 privacy notice wording and grievance officer details (legal).
+- QA-17 whether a claim over the per-claim limit with no receipt may be approved.
+
 ## v3.1.0 (2026-12-02): punch locations, speed, companies, expenses, assets and ID cards
 
 ### Quick fixes

@@ -33,12 +33,19 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
     (d) => d.date <= today && (d.status === 'ABSENT' || (d.firstIn && !d.lastOut && d.date < today)),
   );
   const seg = [
-    { label: 'Present', value: s.present, color: 'var(--good)' },
-    { label: 'Late / short', value: s.late + s.short, color: 'var(--c3)' },
+    { label: 'On time', value: s.onTime, color: 'var(--good)' },
+    { label: 'Late / early / short', value: s.irregular, color: 'var(--c3)' },
     { label: 'Absent', value: s.absent, color: 'var(--bad)' },
     { label: 'Leave', value: s.leave, color: 'var(--c4)' },
   ];
-  const worked = s.present + s.late + s.short;
+  const worked = s.present;
+  // The same four counts, with the same names, as HR's monthly summary (penalties are worked out from them).
+  const marks = [
+    { label: 'Late', value: s.late },
+    { label: 'Left early', value: s.earlyLeave },
+    { label: 'Short of hours', value: s.shortfall },
+    { label: 'No check-out', value: s.missingPunch },
+  ];
   return (
     <Stack>
       <PageHead
@@ -54,6 +61,14 @@ export default async function MyAttendance({ searchParams }: { searchParams: Pro
           <div className="grid justify-items-center gap-4">
             <Donut segments={seg} center={worked} sub="days worked" size={160} />
             <Legend items={seg} values />
+            <div className="grid w-full grid-cols-4 gap-2 border-t border-line pt-4 text-center">
+              {marks.map((m) => (
+                <div key={m.label}>
+                  <div className={`text-xl font-semibold ${m.value ? 'text-warn' : ''}`}>{m.value}</div>
+                  <div className="text-xs text-muted">{m.label}</div>
+                </div>
+              ))}
+            </div>
             <div className="grid w-full grid-cols-2 gap-3 border-t border-line pt-4 text-center">
               <div>
                 <div className="text-xl font-semibold">{s.hours}</div>

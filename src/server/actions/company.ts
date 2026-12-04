@@ -16,6 +16,7 @@ import { upsertLeaveType } from '../services/leave';
 import { registerKiosk, revokeKiosk } from '../services/kiosk';
 import { syncToSheets } from '../services/sheets';
 import { isISODate } from '@/lib/dates';
+import { plural } from '@/lib/text';
 
 export async function addHolidayAction(_: ActionState, fd: FormData) {
   return act(async () => {
@@ -165,7 +166,9 @@ export async function syncNowAction(_: ActionState) {
     const results = await syncToSheets(await requireUserOrThrow());
     const failed = results.filter((r) => !r.ok);
     return {
-      message: failed.length ? `${failed.length} tab(s) failed.` : `All ${results.length} tabs synced.`,
+      message: failed.length
+        ? `${plural(failed.length, 'tab')} failed.`
+        : `All ${results.length} tabs synced.`,
       data: { results },
     };
   });

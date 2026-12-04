@@ -53,7 +53,11 @@ export default async function HrAttendance({
           }
         />
         <Kpis>
-          <Kpi label="Present" value={s.present} sub={`${s.late} late, ${s.short} short`} />
+          <Kpi
+            label="Present"
+            value={s.present}
+            sub={`${s.late} late, ${s.earlyLeave} left early, ${s.shortfall} short of hours`}
+          />
           <Kpi label="Absent" value={s.absent} />
           <Kpi label="On leave" value={s.leave} />
           <Kpi label="Hours" value={s.hours} />

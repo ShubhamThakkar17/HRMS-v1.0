@@ -84,6 +84,11 @@
   td {
     @apply border-b border-line/70 px-3 py-3 align-middle;
   }
+  /* IDs, times and amounts never break across lines ("EX-" / "004", QA-10). */
+  td.font-mono,
+  td.num {
+    @apply whitespace-nowrap;
+  }
   tbody tr {
     @apply transition-colors duration-150 hover:bg-surface-2;
   }

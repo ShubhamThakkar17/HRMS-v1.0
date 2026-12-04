@@ -50,7 +50,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <div className="text-xs tracking-[0.14em] text-white/65 uppercase">People & attendance</div>
         </div>
         <div className="rise relative grid max-w-md gap-6">
-          <h1 className="!text-[40px] leading-[1.1] !font-semibold">Work days, made simple.</h1>
+          {/* One h1 per page (QA-16): the sign-in form's "Welcome back" is the page heading. */}
+          <p className="text-[40px] leading-[1.1] font-semibold tracking-[-0.02em]">
+            Work days, made simple.
+          </p>
           <ul className="grid gap-3.5">
             {FEATURES.map(({ Icon, text }) => (
               <li key={text} className="flex items-center gap-3 text-white/90">

@@ -40,6 +40,8 @@ function slipFrom(
   return {
     employee: e,
     ym,
+    /** No annual CTC on record: the slip is ₹0 and must be flagged, not silently totalled (QA-04). */
+    noCtc: Number(e.ctcPaise) <= 0,
     absentDays: absent,
     beforeJoinDays: beforeJoin,
     penaltyLopDays: penaltyLop,

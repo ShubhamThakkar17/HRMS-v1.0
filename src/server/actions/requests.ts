@@ -15,6 +15,7 @@ import { decideAssetRequest } from '../services/assets';
 import { expenseInput } from '../expense-form';
 import { decidePunch } from '../services/attendance';
 import { isHHMM, isISODate } from '@/lib/dates';
+import { plural } from '@/lib/text';
 
 const date = z.string().refine(isISODate, 'Enter a valid date.');
 const time = z.string().refine(isHHMM, 'Enter a time as HH:mm.');
@@ -31,7 +32,7 @@ export async function applyLeaveAction(_: ActionState, fd: FormData) {
       })
       .parse(formObject(fd));
     const r = await applyLeave(user, v);
-    return `Request ${r.code} sent for ${r.days} working day(s).`;
+    return `Request ${r.code} sent for ${plural(r.days, 'working day')}.`;
   });
 }
 
