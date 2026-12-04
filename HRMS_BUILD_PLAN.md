@@ -209,6 +209,33 @@ Permissions are the same 20 keys as the prototype (team.view, approve.team, emp.
 - A pilot team of 10 to 15 people uses the system for two weeks with daily Sheets backups
 - Issues from the pilot are logged and fixed before company-wide rollout
 
+## Phase 14. Employee onboarding (replaces the paper onboarding form)
+
+Design: `docs/onboarding-flow.md`. Answer its "Decisions needed" list before starting.
+
+**Prompt**
+
+> Phase 14. Read docs/onboarding-flow.md. Build employee onboarding in three steps, running the checks after each.
+> (A) Data model and HR side: OnboardingCase, the new employee profile fields, EmergencyContact, Education,
+> PreviousEmployment, BankDetail and StatutoryDetail (account number and PAN encrypted), EmployeeDocument and
+> Declaration; a per-company employee code series; permission `onboard.manage` for HR Admin and HR Executive; the
+> HR onboarding board and case page; the re-joiner check. (B) The joiner's public form at /join/[token] with the
+> email code, consent notice, save-every-step, Fresher or Experienced branching, format checks (PAN, IFSC, UAN,
+> ESIC, Aadhaar last 4 only), document upload to private storage and the e-declaration. (C) HR verification per
+> section and per document with Needs a fix and due-later dates, Confirm joining (one transaction creating the
+> employee, roles, site, policy, pro-rata leave, temporary password, ID card and asset tasks, audit row), the
+> filled-form PDF, reminders in the daily cron, Withdrawn and No-show with retention, and the probation reminder.
+> Unit-test every rule (formats, branching, status transitions, code series, pro-rata leave, retention) before
+> wiring the UI.
+
+**Checks**
+
+- A joiner completes the form on a phone without signing in; a refused field keeps what they typed
+- Needs a fix reopens only the items HR marked; nothing else can be edited
+- Confirm joining creates exactly one employee with the right company code, and the PDF matches the paper layout
+- Managers and IT never see bank, PAN, Aadhaar or documents (unit and e2e tests)
+- A Withdrawn case loses its documents after the retention period
+
 ---
 
 ## How to run each session with Claude Code
